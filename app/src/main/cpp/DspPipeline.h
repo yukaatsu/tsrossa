@@ -449,7 +449,7 @@ private:
                 if (need24QuantIn32) {
                     double scaled24 = scaled32 * (1.0 / 256.0);
                     if (applyDither) {
-                        scaled24 += dither.nextTpdf(ch);
+                        scaled24 += dither.nextTpdf(ch) * 0.5;
                     }
                     int64_t q24 = std::llrint(scaled24);
                     if (q24 > 8388607LL) q24 = 8388607LL;
@@ -461,7 +461,7 @@ private:
                     dstBytes[s * 4 + 3] = static_cast<uint8_t>((val32 >> 24) & 0xFF);
                 } else {
                     if (applyDither) {
-                        scaled32 += dither.nextTpdf(ch) * 256.0;
+                        scaled32 += dither.nextTpdf(ch) * 128.0;
                     }
                     int64_t q32 = std::llrint(scaled32);
                     if (q32 > 2147483647LL) q32 = 2147483647LL;
@@ -475,7 +475,7 @@ private:
             } else if (sfSize == 3) {
                 double scaled24 = scaled32 * (1.0 / 256.0);
                 if (applyDither) {
-                    scaled24 += dither.nextTpdf(ch);
+                    scaled24 += dither.nextTpdf(ch) * 0.5;
                 }
                 int64_t q24 = std::llrint(scaled24);
                 if (q24 > 8388607LL) q24 = 8388607LL;
@@ -487,7 +487,7 @@ private:
             } else if (sfSize == 2) {
                 double scaled16 = scaled32 * (1.0 / 65536.0);
                 if (applyDither) {
-                    scaled16 += dither.nextTpdf(ch);
+                    scaled16 += dither.nextTpdf(ch) * 0.5;
                 }
                 int64_t q16 = std::llrint(scaled16);
                 if (q16 > 32767LL) q16 = 32767LL;

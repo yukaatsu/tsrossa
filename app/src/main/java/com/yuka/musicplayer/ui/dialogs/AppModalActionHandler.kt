@@ -4,9 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.widget.Toast
 import com.yuka.musicplayer.audio.AudioPlayerManager
-import com.yuka.musicplayer.model.LibrarySortMode
 import com.yuka.musicplayer.model.PlaybackSource
-import com.yuka.musicplayer.model.sortLibraryFiles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -40,7 +38,8 @@ class AppModalActionHandler(
         playlistId: String?,
         targetSource: PlaybackSource?,
         initialSeekSeconds: Double,
-        fromPriorityQueue: Boolean
+        fromPriorityQueue: Boolean,
+        expandNowPlaying: Boolean
     ) -> Unit,
     private val onDismissPermissionDialog: () -> Unit,
     private val onDismissQueuePanel: () -> Unit,
@@ -83,13 +82,13 @@ class AppModalActionHandler(
         } else {
             PlaybackSource.LIBRARY
         }
-        playTrack(file, false, true, targetSource, null, null, -1.0, wasInQueue)
+        playTrack(file, false, true, targetSource, null, null, -1.0, wasInQueue, true)
     }
 
     fun onPlayTrackAction(target: File, targetSource: PlaybackSource) {
         onDismissTrackOptions()
         val playlistId = if (targetSource == PlaybackSource.PLAYLIST) getSelectedPlaylistId() else null
-        playTrack(target, false, true, targetSource, playlistId, null, -1.0, false)
+        playTrack(target, false, true, targetSource, playlistId, null, -1.0, false, true)
     }
 
     fun onPlayNextInQueue(target: File) {

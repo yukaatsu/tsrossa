@@ -1,10 +1,7 @@
 package com.yuka.musicplayer.ui.views
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -13,23 +10,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.ui.components.GlyphClose
-import com.yuka.musicplayer.ui.components.GlyphRefresh
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.glassMorphic
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3SubtleFill
+import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
+
+private val FilterChipShape = RoundedCornerShape(18.dp)
 
 @Composable
 internal fun FilterChipItem(
@@ -43,65 +39,42 @@ internal fun FilterChipItem(
 
     Row(
         modifier = Modifier
-            .glassMorphic(
-                backgroundColor = if (isActive) accent.copy(alpha = 0.18f) else m3SubtleFill(alpha = 0.08f),
-                shape = RoundedCornerShape(50)
+            .heightIn(min = 34.dp)
+            .clip(FilterChipShape)
+            .background(
+                if (isActive) accent.copy(alpha = 0.16f) else m3SurfaceContainerLow()
+            )
+            .border(
+                width = 1.dp,
+                color = if (isActive) accent.copy(alpha = 0.45f) else m3SubtleFill(alpha = 0.14f),
+                shape = FilterChipShape
             )
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(start = 12.dp, top = 6.dp, end = if (isActive) 8.dp else 12.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = if (isActive) "$label: $activeValue" else label,
             color = if (isActive) accent else m3OnSurface(),
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             fontFamily = ModernSansFont,
-            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         if (isActive) {
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Box(
                 modifier = Modifier
-                    .size(16.dp)
+                    .size(18.dp)
                     .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.18f))
                     .clickable { onClear() },
                 contentAlignment = Alignment.Center
             ) {
                 GlyphClose(color = accent, modifier = Modifier.size(10.dp))
             }
         }
-    }
-}
-
-@Composable
-internal fun ScanningRefreshIcon(
-    isScanning: Boolean,
-    accent: Color,
-    modifier: Modifier = Modifier
-) {
-    if (isScanning) {
-        val infiniteTransition = rememberInfiniteTransition(label = "rescanSpin")
-        val rescanRotation by infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 750, easing = LinearEasing)
-            ),
-            label = "rescanRotation"
-        )
-        GlyphRefresh(
-            color = accent,
-            modifier = modifier.graphicsLayer {
-                rotationZ = rescanRotation
-            }
-        )
-    } else {
-        GlyphRefresh(
-            color = accent,
-            modifier = modifier
-        )
     }
 }
 

@@ -333,12 +333,15 @@ class MusicScannerHelperTest {
         assertEquals(0, rockNode.directMusicCount)
         assertEquals(2, rockNode.subfoldersCount) // AlbumA & AlbumB
         assertEquals(900L, rockNode.lastModified)
+        assertEquals("/storage/emulated/0/VirtualMusic/Rock/AlbumA/01.flac", rockNode.coverTrackPath)
+        assertEquals(500L, rockNode.coverTrackLastModified)
 
         val jazzNode = rootSlice.subfolders.first { it.name == "Jazz" }
         assertEquals(1, jazzNode.directMusicCount)
         assertEquals(1, jazzNode.recursiveMusicCount)
         assertEquals(0, jazzNode.subfoldersCount)
         assertEquals(2000L, jazzNode.lastModified)
+        assertEquals("/storage/emulated/0/VirtualMusic/Jazz/Miles.flac", jazzNode.coverTrackPath)
 
         // 2. Test Entering Subfolder "Rock"
         val rockSlice = MusicScannerHelper.buildFolderBrowserSlice(

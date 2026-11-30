@@ -18,43 +18,28 @@ class ThemeTest {
     }
 
     @Test
-    fun testResolveButtonGlassColorHasGlassmorphicAlpha() {
-        val accent = Color(0xFF00E5FF)
-        val darkUnselected = resolveButtonGlassColor(accent = accent, isDark = true, isSelected = false)
-        val darkSelected = resolveButtonGlassColor(accent = accent, isDark = true, isSelected = true)
-
-        assertEquals(0.85f, darkUnselected.alpha, 0.01f)
-        assertEquals(0.85f, darkSelected.alpha, 0.01f)
-        assertTrue("Selected button should have higher accent tint than unselected", darkSelected.blue >= darkUnselected.blue)
-    }
-
-    @Test
-    fun testArtworkBackgroundModeHasStandardOpaqueModalContainerAlphaLikeSignature() {
+    fun testArtworkBackgroundModeRetainsTonalAccentAndAlphas() {
         val accent = Color(0xFF00E5FF)
 
-        val artworkBase = computeRawM3SurfaceBase("ARTWORK", accent, isDark = true, style = "BLUR_OPACITY")
-        val signatureBase = computeRawM3SurfaceBase("SIGNATURE", accent, isDark = true, style = "BLUR_OPACITY")
+        val artworkBase = computeRawM3SurfaceBase("ARTWORK", accent, isDark = true)
+        val signatureBase = computeRawM3SurfaceBase("SIGNATURE", accent, isDark = true)
         assertEquals("ARTWORK base surface should retain standard alpha 0.65f", 0.65f, artworkBase.alpha, 0.01f)
         assertEquals(signatureBase.alpha, artworkBase.alpha, 0.001f)
         assertTrue("ARTWORK base should carry stronger accent tint than SIGNATURE", artworkBase.blue > signatureBase.blue)
 
-        val artworkLow = computeRawM3SurfaceContainerLow("ARTWORK", accent, isDark = true, style = "BLUR_OPACITY")
-        val signatureLow = computeRawM3SurfaceContainerLow("SIGNATURE", accent, isDark = true, style = "BLUR_OPACITY")
+        val artworkLow = computeRawM3SurfaceContainerLow("ARTWORK", accent, isDark = true)
+        val signatureLow = computeRawM3SurfaceContainerLow("SIGNATURE", accent, isDark = true)
         assertEquals("ARTWORK containerLow should retain standard alpha 0.68f", 0.68f, artworkLow.alpha, 0.01f)
         assertEquals(signatureLow.alpha, artworkLow.alpha, 0.001f)
 
-        val artworkMid = computeRawM3SurfaceContainer("ARTWORK", accent, isDark = true, style = "BLUR_OPACITY")
-        val signatureMid = computeRawM3SurfaceContainer("SIGNATURE", accent, isDark = true, style = "BLUR_OPACITY")
+        val artworkMid = computeRawM3SurfaceContainer("ARTWORK", accent, isDark = true)
+        val signatureMid = computeRawM3SurfaceContainer("SIGNATURE", accent, isDark = true)
         assertEquals("ARTWORK container should retain standard alpha 0.72f", 0.72f, artworkMid.alpha, 0.01f)
         assertEquals(signatureMid.alpha, artworkMid.alpha, 0.001f)
 
-        val artworkHigh = computeRawM3SurfaceContainerHigh("ARTWORK", accent, isDark = true, style = "BLUR_OPACITY")
-        val signatureHigh = computeRawM3SurfaceContainerHigh("SIGNATURE", accent, isDark = true, style = "BLUR_OPACITY")
+        val artworkHigh = computeRawM3SurfaceContainerHigh("ARTWORK", accent, isDark = true)
+        val signatureHigh = computeRawM3SurfaceContainerHigh("SIGNATURE", accent, isDark = true)
         assertEquals("ARTWORK containerHigh should retain standard alpha 0.76f", 0.76f, artworkHigh.alpha, 0.01f)
         assertEquals(signatureHigh.alpha, artworkHigh.alpha, 0.001f)
-
-        // SOLID style should remain 1.0f opaque even when ARTWORK is selected
-        val solidArtworkBase = computeRawM3SurfaceBase("ARTWORK", accent, isDark = true, style = "SOLID")
-        assertEquals(1.0f, solidArtworkBase.alpha, 0.001f)
     }
 }

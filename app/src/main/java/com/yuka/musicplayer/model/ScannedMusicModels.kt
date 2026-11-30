@@ -72,20 +72,20 @@ data class ScannedMusicItem(
             }
             val finalTitle = if (title.isNotBlank() && title != rawName) title else parsedTitle
             val finalArtist = artist.ifBlank { parsedArtist }
-            val sizeLabel = formatSizeShort(fileSize)
+            val cleanAlbum = album.trim()
             val secondary = buildString {
                 if (finalArtist.isNotEmpty()) {
                     append(finalArtist)
-                    append(" • ")
                 }
-                if (breadcrumb.isNotEmpty()) {
+                if (cleanAlbum.isNotEmpty()) {
+                    if (isNotEmpty()) append(" • ")
+                    append(cleanAlbum)
+                } else if (breadcrumb.isNotEmpty()) {
+                    if (isNotEmpty()) append(" • ")
                     append(breadcrumb)
-                    append(" • ")
                 }
-                append(formatLabel)
-                if (fileSize > 0L) {
-                    append(" • ")
-                    append(sizeLabel)
+                if (isEmpty()) {
+                    append("Unknown Artist")
                 }
             }
             return ScannedMusicItem(

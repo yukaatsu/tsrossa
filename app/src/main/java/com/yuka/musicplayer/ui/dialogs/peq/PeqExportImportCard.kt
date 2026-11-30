@@ -47,7 +47,7 @@ import com.yuka.musicplayer.ui.components.GlyphShareNetwork
 import com.yuka.musicplayer.ui.components.GlyphUploadSimple
 import com.yuka.musicplayer.ui.theme.LocalIsDarkTheme
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.TerminalFont
+import com.yuka.musicplayer.ui.theme.OtoMonoFont
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
 import com.yuka.musicplayer.ui.theme.m3SurfaceContainerHigh
@@ -154,7 +154,7 @@ internal fun PeqExportImportCard(
                 text = "Active: \"${presetToExport.name}\" (${String.format(Locale.US, "%+.1f dB", presetToExport.preampDb)})",
                 color = onSurfaceColor,
                 fontSize = 10.5.sp,
-                fontFamily = TerminalFont
+                fontFamily = OtoMonoFont
             )
 
             Row(
@@ -393,7 +393,7 @@ internal fun PeqExportImportCard(
                     textStyle = TextStyle(
                         color = onSurfaceColor,
                         fontSize = 11.5.sp,
-                        fontFamily = TerminalFont
+                        fontFamily = OtoMonoFont
                     ),
                     cursorBrush = SolidColor(accentColor),
                     modifier = Modifier.fillMaxWidth()

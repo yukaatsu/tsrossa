@@ -80,7 +80,8 @@ class PlaybackStateHolder(
         playlistId: String?,
         targetSource: PlaybackSource?,
         initialSeekSeconds: Double,
-        fromPriorityQueue: Boolean
+        fromPriorityQueue: Boolean,
+        expandNowPlaying: Boolean
     ) -> Unit)? = null
 
     fun playTrack(
@@ -91,7 +92,8 @@ class PlaybackStateHolder(
         playlistId: String? = null,
         targetSource: PlaybackSource? = null,
         initialSeekSeconds: Double = -1.0,
-        fromPriorityQueue: Boolean = false
+        fromPriorityQueue: Boolean = false,
+        expandNowPlaying: Boolean = false
     ) {
         onPlayTrackInternal?.invoke(
             file,
@@ -101,7 +103,8 @@ class PlaybackStateHolder(
             playlistId,
             targetSource,
             initialSeekSeconds,
-            fromPriorityQueue
+            fromPriorityQueue,
+            expandNowPlaying
         )
     }
 
@@ -181,7 +184,7 @@ fun rememberPlaybackStateHolder(
                 }
             }
             PlaybackSource.PLAYLIST -> {
-                val livePlaylists = libraryState.effectivePlaylists
+                val livePlaylists = libraryState.allPlaylists
                 val activeId = state.activePlayingPlaylistId
                     ?: AudioPlayerManager.activePlayingPlaylistId
                     ?: libraryState.selectedPlaylistId?.ifEmpty { null }
@@ -281,7 +284,8 @@ fun rememberPlaybackStateHolder(
         playlistId: String? = state.activePlayingPlaylistId ?: AudioPlayerManager.activePlayingPlaylistId ?: libraryState.selectedPlaylistId?.ifEmpty { null },
         targetSource: PlaybackSource? = null,
         initialSeekSeconds: Double = -1.0,
-        fromPriorityQueue: Boolean = false
+        fromPriorityQueue: Boolean = false,
+        expandNowPlaying: Boolean = false
     ) {
         if (!canProceedWithDacPlayback(AudioPlayerManager.isDacConnected)) {
             blockPlaybackForDisconnectedDac(
@@ -302,7 +306,7 @@ fun rememberPlaybackStateHolder(
             if (resolvedPlaylistId != null) {
                 state.activePlayingPlaylistId = resolvedPlaylistId
                 AudioPlayerManager.activePlayingPlaylistId = resolvedPlaylistId
-                val livePlaylists = libraryState.effectivePlaylists
+                val livePlaylists = libraryState.allPlaylists
                 val playlistObj = livePlaylists.firstOrNull { it.id == resolvedPlaylistId }
                 if (playlistObj != null) {
                     AudioPlayerManager.playlistPaths = playlistObj.trackPaths
@@ -348,15 +352,15 @@ fun rememberPlaybackStateHolder(
             }
         }
 
-        val isExpandingNow = !isAutoAdvance && (!state.isNowPlayingExpanded || state.currentTrack == null)
-        if (!isAutoAdvance) {
+        val isExpandingNow = expandNowPlaying && !isAutoAdvance && (!state.isNowPlayingExpanded || state.currentTrack == null)
+        if (expandNowPlaying && !isAutoAdvance) {
             if (isExpandingNow) {
                 lastNowPlayingExpandTimestampMs = android.os.SystemClock.uptimeMillis()
             }
             state.isNowPlayingExpanded = true
         }
         val slideUpBarrierUntilMs = if (isExpandingNow) {
-            lastNowPlayingExpandTimestampMs + 310L
+            lastNowPlayingExpandTimestampMs + 380L
         } else {
             0L
         }
@@ -365,12 +369,15 @@ fun rememberPlaybackStateHolder(
         val knownLastMod = cachedItem?.dateModified ?: 0L
         val cachedDominant = AlbumArtThumbnailCache.getCachedDominantColorFromRam(file.absolutePath, knownLastMod)
         val cachedThumbBitmap = AlbumArtThumbnailCache.get(file.absolutePath)
-        if (cachedThumbBitmap != null && AlbumArtThumbnailCache.getBlurredBackdropImageBitmap(file.absolutePath) == null) {
-            runCatching {
-                val instantBlur = com.yuka.musicplayer.util.WallpaperBlurHelper.createBlurredArtworkBackdrop(
-                    cachedThumbBitmap
-                )
-                AlbumArtThumbnailCache.putBlurredBackdrop(file.absolutePath, instantBlur)
+        val targetPath = file.absolutePath
+        if (cachedThumbBitmap != null && AlbumArtThumbnailCache.getBlurredBackdropImageBitmap(targetPath) == null) {
+            coroutineScope.launch(Dispatchers.Default) {
+                runCatching {
+                    val asyncBlur = com.yuka.musicplayer.util.WallpaperBlurHelper.createBlurredArtworkBackdrop(
+                        cachedThumbBitmap
+                    )
+                    AlbumArtThumbnailCache.putBlurredBackdrop(targetPath, asyncBlur)
+                }
             }
         }
         val cachedHeroCover = AlbumArtThumbnailCache.getHeroCoverBitmap(file.absolutePath)
@@ -474,9 +481,9 @@ fun rememberPlaybackStateHolder(
                         state.isPlaying = false
                         AudioPlayerManager.isPlaying = false
                         val msg = when (result) {
-                            -3 -> "USB negotiation failed"
-                            -4 -> "USB DAC wedged. Unplug and reconnect the DAC."
-                            else -> "Playback failed (error code $result)"
+                            -3 -> "Couldn't connect to USB DAC. Please try reconnecting."
+                            -4 -> "USB DAC needs a quick reconnect. Unplug and plug it back in."
+                            else -> "Couldn't play this track (error $result)"
                         }
                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     }

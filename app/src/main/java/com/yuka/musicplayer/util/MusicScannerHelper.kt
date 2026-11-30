@@ -99,9 +99,6 @@ object MusicScannerHelper {
     fun isSupportedAudioFile(file: File): Boolean =
         AudioDiscoveryEngine.isSupportedAudioFile(file)
 
-    fun buildFolderPlaylists(rootDir: File, scannedItems: List<ScannedMusicItem>): List<Playlist> =
-        AudioDiscoveryEngine.buildFolderPlaylists(rootDir, scannedItems)
-
     fun computeDirectoryStructureFingerprint(rootDir: File): Long =
         AudioDiscoveryEngine.computeDirectoryStructureFingerprint(rootDir)
 

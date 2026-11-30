@@ -1,6 +1,7 @@
 package com.yuka.musicplayer.ui.dialogs.compressor
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -65,12 +66,13 @@ import com.yuka.musicplayer.ui.components.GlyphRefresh
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.LocalIsDarkTheme
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.TerminalFont
+import com.yuka.musicplayer.ui.theme.OtoRadii
+import com.yuka.musicplayer.ui.theme.OtoMonoFont
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
 import com.yuka.musicplayer.ui.theme.m3SurfaceContainerHigh
 import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
-import com.yuka.musicplayer.util.ColorContrastHelper
+import com.yuka.musicplayer.ui.theme.resolveOnAccentColor
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -85,7 +87,7 @@ fun DynamicsCompressorTabContent(
     onDeleteCustomProfile: () -> Unit = {}
 ) {
     val accent = LocalAccentColor.current
-    val onAccent = ColorContrastHelper.getOnAccentColor(accent)
+    val onAccent = resolveOnAccentColor(accent)
     val isDark = LocalIsDarkTheme.current
     val onSurfaceColor = m3OnSurface()
     val onSurfaceVar = m3OnSurfaceVariant()
@@ -143,10 +145,10 @@ fun DynamicsCompressorTabContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(OtoRadii.GroupedOuter))
                 .background(m3SurfaceContainerLow())
-                .border(1.dp, subtleBorder, RoundedCornerShape(14.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .border(1.dp, subtleBorder, RoundedCornerShape(OtoRadii.GroupedOuter))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -155,7 +157,7 @@ fun DynamicsCompressorTabContent(
                     text = if (isEnabled) "DUAL-SLOPE DYNAMICS ON" else "DYNAMICS BYPASSED",
                     color = if (isEnabled) accent else onSurfaceColor,
                     fontSize = 11.5.sp,
-                    fontFamily = TerminalFont,
+                    fontFamily = OtoMonoFont,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(2.dp))
@@ -201,7 +203,7 @@ fun DynamicsCompressorTabContent(
                     text = "DYNAMICS PRESETS",
                     color = onSurfaceVar,
                     fontSize = 10.5.sp,
-                    fontFamily = TerminalFont,
+                    fontFamily = OtoMonoFont,
                     fontWeight = FontWeight.Bold
                 )
 
@@ -335,7 +337,7 @@ fun DynamicsCompressorTabContent(
                                 text = badgeText,
                                 color = badgeColor,
                                 fontSize = 8.5.sp,
-                                fontFamily = TerminalFont,
+                                fontFamily = OtoMonoFont,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -449,14 +451,14 @@ fun DynamicsCompressorTabContent(
                     text = "TRANSFER CURVE (-72..0 dBFS)",
                     color = onSurfaceVar,
                     fontSize = 9.5.sp,
-                    fontFamily = TerminalFont,
+                    fontFamily = OtoMonoFont,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = "GATE ${config.floorThresholdDb.toInt()} dBFS",
                     color = Color(0xFFFFB74D),
                     fontSize = 9.5.sp,
-                    fontFamily = TerminalFont,
+                    fontFamily = OtoMonoFont,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -583,8 +585,8 @@ fun DynamicsCompressorTabContent(
 
         AnimatedVisibility(
             visible = showSaveCustomCard && isEnabled,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically()
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(110))
         ) {
             CompressorCustomSaveCard(
                 accentColor = effectiveAccent,
@@ -641,8 +643,8 @@ fun DynamicsCompressorTabContent(
 
         AnimatedVisibility(
             visible = showAdvanced && isEnabled,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically()
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(110))
         ) {
             Column(
                 modifier = Modifier
@@ -752,7 +754,7 @@ fun DynamicsCompressorTabContent(
                                 text = if (isHpfOn) String.format(Locale.US, "%.0f Hz", config.sidechainHpfHz) else "OFF",
                                 color = if (isHpfOn) effectiveAccent else onSurfaceVar,
                                 fontSize = 11.sp,
-                                fontFamily = TerminalFont,
+                                fontFamily = OtoMonoFont,
                                 fontWeight = FontWeight.Bold
                             )
                             Box(
@@ -774,7 +776,7 @@ fun DynamicsCompressorTabContent(
                                     text = if (isHpfOn) "ON" else "OFF",
                                     color = if (isHpfOn) onAccent else onSurfaceColor,
                                     fontSize = 10.5.sp,
-                                    fontFamily = TerminalFont,
+                                    fontFamily = OtoMonoFont,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -783,8 +785,8 @@ fun DynamicsCompressorTabContent(
 
                     AnimatedVisibility(
                         visible = isHpfOn && isEnabled,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(110))
                     ) {
                         Slider(
                             value = config.sidechainHpfHz.coerceIn(
@@ -839,7 +841,7 @@ fun DynamicsCompressorTabContent(
                                     text = label,
                                     color = if (selected) onAccent else onSurfaceColor,
                                     fontSize = 10.5.sp,
-                                    fontFamily = TerminalFont,
+                                    fontFamily = OtoMonoFont,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -881,7 +883,7 @@ private fun CompressorParamSlider(
                 text = valueText,
                 color = accent,
                 fontSize = 11.sp,
-                fontFamily = TerminalFont,
+                fontFamily = OtoMonoFont,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -1184,7 +1186,7 @@ private fun CompressorLiveGainBadge(
             text = meterText,
             color = meterColor,
             fontSize = 10.5.sp,
-            fontFamily = TerminalFont,
+            fontFamily = OtoMonoFont,
             fontWeight = FontWeight.Bold
         )
     }

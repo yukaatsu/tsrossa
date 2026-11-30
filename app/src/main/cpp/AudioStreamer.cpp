@@ -1501,9 +1501,16 @@ int play_audio_internal(const std::string &savedPath, jobject thiz, JNIEnv *env)
   const bool peq_active = !prefer_hw && g_audioState.peqState.enabled.load(std::memory_order_relaxed) && peqSnap.hasActiveFilter;
   const CompressorCoeffBank compSnap = g_audioState.compressorState.snapshotActiveBank();
   const bool comp_active = !prefer_hw && g_audioState.compressorState.enabled.load(std::memory_order_relaxed) && compSnap.hasActiveProcessing;
-  const bool sw_vol_attenuating = !prefer_hw &&
-                                  (g_audioState.rawLinearVolume.load(std::memory_order_relaxed) < 0.999f);
-  const bool dsp_high_precision_alt = peq_active || comp_active || sw_vol_attenuating;
+  const bool dsp_high_precision_alt = should_prefer_high_precision_altsetting(
+      peq_active,
+      comp_active,
+      g_audioState.rawLinearVolume.load(std::memory_order_relaxed),
+      prefer_hw,
+      g_audioState.isHardwareVolumeSupported.load(std::memory_order_relaxed),
+      g_audioState.minVolumeDb.load(std::memory_order_relaxed),
+      g_audioState.maxVolumeDb.load(std::memory_order_relaxed),
+      g_audioState.resVolumeDb.load(std::memory_order_relaxed)
+  );
 
   // Sync PEQ & Dynamics Compressor sample rate if necessary
   if (peqSnap.sampleRate != newSampleRate) {
@@ -1919,6 +1926,7 @@ bool resume_audio_internal() {
       activate_streaming_altsetting_with_retry(iface, alt, ioctl_res, ioctl_err);
       g_audioState.currentAltSetting.store(alt);
       g_audioState.lastActiveAltSetting.store(alt);
+      set_volume(g_audioState.rawLinearVolume.load(std::memory_order_relaxed));
     }
 
     uint32_t sr = g_audioState.sampleRate.load();

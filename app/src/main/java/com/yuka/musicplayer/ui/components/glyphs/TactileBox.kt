@@ -1,7 +1,6 @@
 package com.yuka.musicplayer.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
@@ -23,6 +22,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.yuka.musicplayer.ui.theme.OtoMotion
 
 /**
  * Ultra-responsive tactile touch wrapper:
@@ -52,7 +52,7 @@ fun TactileBox(
     }
     val animatedScale by animateFloatAsState(
         targetValue = effectiveTargetScale,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 900f),
+        animationSpec = OtoMotion.TactileSpring,
         label = "tactilePressScale"
     )
 

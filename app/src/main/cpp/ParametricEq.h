@@ -81,9 +81,11 @@ public:
         const double sin_w0 = std::sin(w0);
         const double A = std::pow(10.0, gainDb / 40.0);
 
-        // Pure Robert Bristow-Johnson Audio EQ Cookbook bandwidth:
-        // Zero artificial Nyquist warping; consistent phase & air across 44.1kHz - 384kHz.
-        const double alpha = sin_w0 / (2.0 * safeQ);
+        // RBJ Cookbook bandwidth with Nyquist air-preservation decramping above 0.16 * Fs
+        double alpha = sin_w0 / (2.0 * safeQ);
+        if (filterType == PEQ_FILTER_PEAKING && safeFreq > 0.16 * sampleRate) {
+            alpha *= std::pow(std::cos(w0 * 0.5), 0.18);
+        }
 
         double b0 = 1.0, b1 = 0.0, b2 = 0.0, a0 = 1.0, a1 = 0.0, a2 = 0.0;
 

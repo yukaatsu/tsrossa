@@ -63,8 +63,11 @@ object PeqEvaluator {
         val cosW0 = cos(w0)
         val sinW0 = sin(w0)
         val aVal = 10.0.pow(gainDb / 40.0)
-        // Pure Robert Bristow-Johnson Audio EQ Cookbook bandwidth matching C++ engine
-        val alpha = sinW0 / (2.0 * q)
+        // Match C++ Nyquist air-preservation decramping on high-frequency peaking filters
+        var alpha = sinW0 / (2.0 * q)
+        if (band.filterType == PeqFilterType.PEAKING && f0 > 0.16 * fs) {
+            alpha *= cos(w0 * 0.5).pow(0.18)
+        }
 
         val b0: Double; val b1: Double; val b2: Double
         val a0: Double; val a1: Double; val a2: Double

@@ -61,6 +61,8 @@ fun AppModalSheetsHost(
     onOpenSystemLogs: () -> Unit = {},
     showSignalPathModal: Boolean = false,
     onDismissSignalPathModal: () -> Unit = {},
+    onOpenSignalPath: () -> Unit = {},
+    onTriggerDacWarmup: () -> Unit = {},
     showVolumeModal: Boolean = false,
     onDismissVolumeModal: () -> Unit = {},
     onOpenVolumeModal: () -> Unit = {},
@@ -109,6 +111,9 @@ fun AppModalSheetsHost(
     onShowDetails: (File) -> Unit = {},
     onDeleteTrack: (File) -> Unit = {},
     onSelectMultiple: ((File) -> Unit)? = null,
+    openedFromNowPlaying: Boolean = false,
+    activePlaylistId: String? = null,
+    onRemoveFromPlaylist: ((String, String) -> Unit)? = null,
     // Track Details Modal
     trackDetailsTarget: File? = null,
     onDismissTrackDetails: () -> Unit = {},
@@ -122,8 +127,7 @@ fun AppModalSheetsHost(
     CyberBottomSheet(
         visible = showSystemLogs,
         onDismissRequest = onDismissSystemLogs,
-        maxHeightFraction = 0.82f,
-        maxWidth = 440.dp
+        maxHeightFraction = 0.84f
     ) {
         SystemLogsPanel(
             audioEngine = audioEngine,
@@ -149,8 +153,7 @@ fun AppModalSheetsHost(
             isPeqEnabled = isPeqEnabled,
             isCompressorEnabled = isCompressorEnabled,
             isBitPerfectDirectPass = telemetry.isBitPerfectDirectPass,
-            isGaplessReady = telemetry.isGaplessReady,
-            onClose = onDismissSystemLogs
+            isGaplessReady = telemetry.isGaplessReady
         )
     }
 
@@ -177,6 +180,10 @@ fun AppModalSheetsHost(
             onDismissSignalPathModal()
             onOpenSystemLogs()
         },
+        onTriggerDacWarmup = {
+            onDismissSignalPathModal()
+            onTriggerDacWarmup()
+        },
         onDismissRequest = onDismissSignalPathModal
     )
 
@@ -196,18 +203,16 @@ fun AppModalSheetsHost(
     CyberBottomSheet(
         visible = showHelpPanel,
         onDismissRequest = onDismissHelpPanel,
-        maxHeightFraction = 0.72f,
-        maxWidth = 420.dp
+        maxHeightFraction = 0.72f
     ) {
-        HelpPanel(onClose = onDismissHelpPanel)
+        HelpPanel()
     }
 
     // 3. Update Panel
     CyberBottomSheet(
         visible = showUpdatePanel,
         onDismissRequest = onDismissUpdatePanel,
-        maxHeightFraction = 0.58f,
-        maxWidth = 380.dp,
+        maxHeightFraction = 0.62f,
         wrapHeight = true
     ) {
         UpdatePanel(
@@ -218,8 +223,7 @@ fun AppModalSheetsHost(
             onDownloadAndInstall = onTriggerDownloadAndInstall,
             onInstallFile = { file -> AppUpdateManager.installApk(context, file) },
             onOpenPermissionSettings = { AppUpdateManager.openInstallPermissionSettings(context) },
-            canInstallPackages = AppUpdateManager.canInstallPackages(context),
-            onClose = onDismissUpdatePanel
+            canInstallPackages = AppUpdateManager.canInstallPackages(context)
         )
     }
 
@@ -227,8 +231,7 @@ fun AppModalSheetsHost(
     CyberBottomSheet(
         visible = showDonationModal,
         onDismissRequest = onDismissDonationModal,
-        maxHeightFraction = 0.85f,
-        maxWidth = 440.dp
+        maxHeightFraction = 0.82f
     ) {
         DonationModalPanel(
             context = context,
@@ -240,8 +243,7 @@ fun AppModalSheetsHost(
     CyberBottomSheet(
         visible = showDiscordModal,
         onDismissRequest = onDismissDiscordModal,
-        maxHeightFraction = 0.85f,
-        maxWidth = 440.dp
+        maxHeightFraction = 0.82f
     ) {
         DiscordModalPanel(
             context = context,
@@ -253,8 +255,7 @@ fun AppModalSheetsHost(
     CyberBottomSheet(
         visible = showPermissionDialog,
         onDismissRequest = onDismissPermissionDialog,
-        maxHeightFraction = 0.78f,
-        maxWidth = 420.dp
+        maxHeightFraction = 0.78f
     ) {
         PermissionSetupDialog(
             isNotificationGranted = isNotificationGranted,
@@ -270,12 +271,11 @@ fun AppModalSheetsHost(
         )
     }
 
-    // 5. Queue Panel (Items 9.1, 9.2, 9.3)
+    // 5. Queue Panel
     CyberBottomSheet(
         visible = showQueuePanel,
         onDismissRequest = onDismissQueuePanel,
-        maxHeightFraction = 0.84f,
-        maxWidth = 420.dp
+        maxHeightFraction = 0.84f
     ) {
         QueuePanel(
             currentTrack = currentTrack,
@@ -284,7 +284,6 @@ fun AppModalSheetsHost(
             onRemoveFromQueue = onRemoveFromQueue,
             onClearQueue = onClearQueue,
             onSelectTrack = onSelectQueueTrack,
-            onClose = onDismissQueuePanel,
             scannedItemsMap = scannedItemsMap
         )
     }
@@ -301,13 +300,19 @@ fun AppModalSheetsHost(
         onOpenAddToPlaylist = onOpenAddToPlaylist,
         onShowDetails = onShowDetails,
         onDeleteTrack = onDeleteTrack,
-        onSelectMultiple = onSelectMultiple
+        onSelectMultiple = onSelectMultiple,
+        openedFromNowPlaying = openedFromNowPlaying,
+        activePlaylistId = activePlaylistId,
+        onRemoveFromPlaylist = onRemoveFromPlaylist
     )
 
-    // 7. Track Details Modal Sheet
+    // 7. Track Details Modal Sheet (Oto bi.xml 4-Tile Song Info)
     TrackDetailsModalSheet(
         target = trackDetailsTarget,
-        onDismissRequest = onDismissTrackDetails
+        scannedItem = trackDetailsTarget?.let { scannedItemsMap[it.absolutePath] },
+        onDismissRequest = onDismissTrackDetails,
+        onOpenSignalPath = onOpenSignalPath,
+        onOpenSystemLogs = onOpenSystemLogs
     )
 
     // 8. Confirm Delete Dialog

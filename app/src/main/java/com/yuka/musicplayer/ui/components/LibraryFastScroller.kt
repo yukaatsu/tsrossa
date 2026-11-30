@@ -1,6 +1,7 @@
 package com.yuka.musicplayer.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
+import com.yuka.musicplayer.ui.theme.OtoMotion
 import com.yuka.musicplayer.ui.theme.glassMorphic
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3SubtleFill
@@ -64,6 +66,9 @@ internal fun calculateFastScrollerProgress(
     val currentItemPosFloat = (firstVisibleItemIndex.toFloat() + subItemFraction).coerceAtLeast(0f)
     return (currentItemPosFloat / maxFirstIndexFloat).coerceIn(0f, 1f)
 }
+
+private val FastScrollerTrackShape = RoundedCornerShape(1.5.dp)
+private val FastScrollerThumbShape = RoundedCornerShape(3.dp)
 
 @Composable
 fun LibraryFastScroller(
@@ -162,7 +167,7 @@ fun LibraryFastScroller(
             modifier = Modifier
                 .width(3.dp)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(1.5.dp))
+                .clip(FastScrollerTrackShape)
                 .background(m3SubtleFill(alpha = if (isDragging) 0.25f else 0.12f))
         )
 
@@ -176,22 +181,24 @@ fun LibraryFastScroller(
                     translationY = (p.coerceIn(0f, 1f) * maxDist).coerceIn(0f, maxDist)
                 }
                 .size(width = 6.dp, height = thumbHeightDp)
-                .clip(RoundedCornerShape(3.dp))
+                .clip(FastScrollerThumbShape)
                 .background(if (isDragging) accent else m3OnSurface().copy(alpha = 0.40f))
         )
 
-        // Floating Glassmorphic Letter Bubble following thumb position (Placement-phase offset)
+        // Floating Glassmorphic Letter Bubble following thumb position (RenderThread-only, zero relayout)
         AnimatedVisibility(
             visible = isDragging && currentLetter.isNotEmpty(),
-            enter = fadeIn() + scaleIn(),
-            exit = fadeOut() + scaleOut(),
+            enter = fadeIn(tween(OtoMotion.MicroEnterMs, easing = OtoMotion.StandardEmphasized)) +
+                scaleIn(initialScale = 0.85f, animationSpec = tween(OtoMotion.MicroEnterMs, easing = OtoMotion.StandardEmphasized)),
+            exit = fadeOut(tween(OtoMotion.MicroExitMs, easing = OtoMotion.EmphasizedAccelerate)) +
+                scaleOut(targetScale = 0.85f, animationSpec = tween(OtoMotion.MicroExitMs, easing = OtoMotion.EmphasizedAccelerate)),
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .offset {
-                    val p = if (isDragging) dragProgress else derivedScrollProgressState.value
+                .graphicsLayer {
                     val maxDist = (barHeightPx - thumbHeightPx).coerceAtLeast(0f)
-                    val yPx = ((p.coerceIn(0f, 1f) * maxDist) - 12.dp.toPx()).coerceAtLeast(0f)
-                    IntOffset((-46).dp.roundToPx(), yPx.roundToInt())
+                    val yPx = ((dragProgress.coerceIn(0f, 1f) * maxDist) - 12.dp.toPx()).coerceAtLeast(0f)
+                    translationX = (-46).dp.toPx()
+                    translationY = yPx
                 }
         ) {
             Box(

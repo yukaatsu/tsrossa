@@ -1,12 +1,12 @@
 package com.yuka.musicplayer.ui.views.settings
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,8 +23,9 @@ import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.ui.components.TactileBox
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.TerminalFont
-import com.yuka.musicplayer.ui.theme.TerminalWhite
+import com.yuka.musicplayer.ui.theme.OtoMotion
+import com.yuka.musicplayer.ui.theme.OtoRadii
+import com.yuka.musicplayer.ui.theme.resolveOnAccentColor
 
 /**
  * Material 3 Segmented Pill Selector:
@@ -38,6 +39,8 @@ fun <T> SettingsSegmentedControl(
     modifier: Modifier = Modifier
 ) {
     val accent = LocalAccentColor.current
+    val activePillColor = com.yuka.musicplayer.ui.theme.m3ActivePillContainer()
+    val inactiveTextColor = com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant()
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -48,19 +51,27 @@ fun <T> SettingsSegmentedControl(
     ) {
         items.forEach { (item, label) ->
             val isSelected = item == selectedItem
+            val pillBg by animateColorAsState(
+                targetValue = if (isSelected) activePillColor else Color.Transparent,
+                animationSpec = tween(durationMillis = OtoMotion.MicroEnterMs, easing = OtoMotion.StandardEmphasized),
+                label = "segmentedPillBg"
+            )
+            val labelColor by animateColorAsState(
+                targetValue = if (isSelected) accent else inactiveTextColor,
+                animationSpec = tween(durationMillis = OtoMotion.MicroEnterMs, easing = OtoMotion.StandardEmphasized),
+                label = "segmentedLabelColor"
+            )
             TactileBox(
                 onClick = { onItemSelected(item) },
                 contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp),
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(50))
-                    .background(
-                        if (isSelected) com.yuka.musicplayer.ui.theme.m3ActivePillContainer() else Color.Transparent
-                    )
+                    .background(pillBg)
             ) {
                 Text(
                     text = label,
-                    color = if (isSelected) accent else com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant(),
+                    color = labelColor,
                     fontFamily = ModernSansFont,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                     fontSize = 11.5.sp,
@@ -81,7 +92,6 @@ fun <T> SettingsSegmentedControl(
 @Composable
 fun SettingsCard(
     title: String,
-    tag: String? = null,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -91,7 +101,7 @@ fun SettingsCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(OtoRadii.GroupedOuter))
             .background(containerBg)
             .padding(18.dp)
     ) {
@@ -136,11 +146,7 @@ fun SettingsToggleRow(
         label = "toggleTrackColor"
     )
 
-    val checkedThumbColor = if (com.yuka.musicplayer.util.ColorContrastHelper.calculateLuminance(accent) > 0.45f) {
-        Color(0xFF0E0D13)
-    } else {
-        Color.White
-    }
+    val checkedThumbColor = resolveOnAccentColor(accent)
     val thumbColor by androidx.compose.animation.animateColorAsState(
         targetValue = if (isChecked) checkedThumbColor else com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant(),
         animationSpec = androidx.compose.animation.core.tween(durationMillis = 200),
@@ -207,68 +213,8 @@ enum class SettingsSubPage(val title: String) {
     ROOT("Settings"),
     APPEARANCE("Appearance"),
     PLAYBACK_AUDIO("Playback & Audio"),
-    PLAYLIST("Playlist"),
     SETUP("Setup & Permissions"),
     UPDATES("Updates"),
     ABOUT("About")
-}
-
-@Composable
-fun SettingsMenuCard(
-    title: String,
-    subtitle: String,
-    icon: @Composable () -> Unit,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val accent = LocalAccentColor.current
-    val containerBg = com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow()
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(containerBg)
-            .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(accent.copy(alpha = 0.15f)),
-            contentAlignment = Alignment.Center
-        ) {
-            icon()
-        }
-
-        Spacer(modifier = Modifier.width(14.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = com.yuka.musicplayer.ui.theme.m3OnSurface(),
-                fontSize = 15.sp,
-                fontFamily = ModernSansFont,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                color = com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant(),
-                fontSize = 12.sp,
-                fontFamily = ModernSansFont,
-                lineHeight = 16.sp
-            )
-        }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        com.yuka.musicplayer.ui.components.GlyphChevronRight(
-            color = com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant(),
-            modifier = Modifier.size(18.dp)
-        )
-    }
 }
 

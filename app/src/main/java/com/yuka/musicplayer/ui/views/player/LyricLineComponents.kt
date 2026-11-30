@@ -137,12 +137,13 @@ internal fun WordSyncedLyricLine(
                 val isPast = wordProgress >= 1f
 
                 val liftY = if (isCurrentlySinging) -2f else 0f
+                val primaryLyricColor = m3OnSurface()
 
                 val textColor = when {
-                    !isActive -> m3OnSurface().copy(alpha = 0.40f)
-                    isPast -> Color.White
-                    isCurrentlySinging -> Color.White
-                    else -> Color.White.copy(alpha = 0.35f)
+                    !isActive -> primaryLyricColor.copy(alpha = 0.40f)
+                    isPast -> primaryLyricColor
+                    isCurrentlySinging -> primaryLyricColor
+                    else -> primaryLyricColor.copy(alpha = 0.35f)
                 }
 
                 Box(
@@ -157,12 +158,13 @@ internal fun WordSyncedLyricLine(
                             text = word.text,
                             style = TextStyle(
                                 brush = Brush.horizontalGradient(
-                                    0.0f to Color.White,
-                                    wordProgress to Color.White,
-                                    (wordProgress + 0.06f).coerceAtMost(1f) to Color.White.copy(alpha = 0.35f),
-                                    1.0f to Color.White.copy(alpha = 0.35f)
+                                    0.0f to primaryLyricColor,
+                                    wordProgress to primaryLyricColor,
+                                    (wordProgress + 0.06f).coerceAtMost(1f) to primaryLyricColor.copy(alpha = 0.35f),
+                                    1.0f to primaryLyricColor.copy(alpha = 0.35f)
                                 ),
-                                fontSize = 21.sp,
+                                fontSize = 26.sp,
+                                lineHeight = 33.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontFamily = ModernSansFont
                             )
@@ -171,7 +173,8 @@ internal fun WordSyncedLyricLine(
                         Text(
                             text = word.text,
                             color = textColor,
-                            fontSize = if (isActive) 21.sp else 18.sp,
+                            fontSize = if (isActive) 26.sp else 22.sp,
+                            lineHeight = if (isActive) 33.sp else 29.sp,
                             fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
                             fontFamily = ModernSansFont
                         )
@@ -218,8 +221,9 @@ internal fun StandardLyricLine(
     ) {
         Text(
             text = line.text.ifEmpty { "♪" },
-            color = if (isActive) Color.White else m3OnSurface().copy(alpha = 0.40f),
-            fontSize = if (isActive) 21.sp else 18.sp,
+            color = if (isActive) m3OnSurface() else m3OnSurface().copy(alpha = 0.36f),
+            fontSize = if (isActive) 26.sp else 22.sp,
+            lineHeight = if (isActive) 33.sp else 29.sp,
             fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
             fontFamily = ModernSansFont,
             textAlign = when (line.voiceType) {

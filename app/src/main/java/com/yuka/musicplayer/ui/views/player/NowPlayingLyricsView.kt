@@ -1,18 +1,13 @@
 package com.yuka.musicplayer.ui.views
 
-import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,8 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -48,10 +40,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.ui.components.GlyphLyrics
-import com.yuka.musicplayer.ui.theme.LocalBgMode
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.TerminalFont
-import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
+import com.yuka.musicplayer.ui.theme.OtoMonoFont
 import com.yuka.musicplayer.util.LyricsHelper
 import com.yuka.musicplayer.util.ParsedLyrics
 import kotlinx.coroutines.isActive
@@ -107,92 +97,26 @@ internal fun NowPlayingLyricsView(
     onSeekTo: (Double) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val currentBgMode = LocalBgMode.current
-    val isDark = com.yuka.musicplayer.ui.theme.LocalIsDarkTheme.current
-    val cardBackground = if (currentBgMode == "ARTWORK" || currentBgMode == "BLUR") {
-        if (isDark) Color.Black.copy(alpha = 0.52f) else Color.White.copy(alpha = 0.65f)
-    } else {
-        m3SurfaceContainerLow()
-    }
-
     val smoothPosition = rememberSmoothPlaybackPosition(playbackPosition, isPlaying)
 
+    // Full-canvas feather vignette mask floating directly over ambient Now Playing backdrop
     Box(
         modifier = modifier
-            .aspectRatio(1f)
-            .clip(RoundedCornerShape(26.dp))
-            .background(cardBackground)
-            .border(0.8.dp, dynamicColor.copy(alpha = 0.22f), RoundedCornerShape(26.dp))
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.00f to Color.Transparent,
+                        0.10f to Color.Black,
+                        0.88f to Color.Black,
+                        1.00f to Color.Transparent
+                    ),
+                    blendMode = BlendMode.DstIn
+                )
+            },
+        contentAlignment = Alignment.Center
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = 10.dp, bottom = 10.dp, start = 14.dp, end = 14.dp)
-        ) {
-            // Header Bar: "LYRICS" and SYNCED badge
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(32.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    GlyphLyrics(color = dynamicColor, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = "LYRICS",
-                        color = dynamicColor,
-                        fontFamily = TerminalFont,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.08.sp
-                    )
-                }
-
-                if (lyrics?.isSynced == true) {
-                    val badgeLabel = if (lyrics.isWordSynced) "SYNCED • WORD" else "SYNCED"
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(dynamicColor.copy(alpha = 0.18f))
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = badgeLabel,
-                            color = dynamicColor,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = TerminalFont
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Body Content with Top & Bottom Feather Vignette Mask
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0.00f to Color.Transparent,
-                                0.10f to Color.Black,
-                                0.88f to Color.Black,
-                                1.00f to Color.Transparent
-                            ),
-                            blendMode = BlendMode.DstIn
-                        )
-                    },
-                contentAlignment = Alignment.Center
-            ) {
                 if (isLoading) {
                     Text(
                         text = "Loading lyrics...",
@@ -223,7 +147,7 @@ internal fun NowPlayingLyricsView(
                         Text(
                             text = "Supports embedded track lyrics or companion .lrc files in song folder",
                             color = com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant(),
-                            fontFamily = TerminalFont,
+                            fontFamily = OtoMonoFont,
                             fontSize = 11.sp,
                             textAlign = TextAlign.Center,
                             lineHeight = 16.sp
@@ -255,8 +179,8 @@ internal fun NowPlayingLyricsView(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 28.dp, bottom = 48.dp, start = 8.dp, end = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        contentPadding = PaddingValues(top = 36.dp, bottom = 56.dp, start = 10.dp, end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
                         horizontalAlignment = Alignment.Start
                     ) {
                         if (showIntroDots) {
@@ -270,13 +194,13 @@ internal fun NowPlayingLyricsView(
                             val distance = kotlin.math.abs(index - activeIndex)
 
                             val targetAlpha = if (listState.isScrollInProgress) {
-                                0.80f
+                                0.84f
                             } else {
                                 when {
                                     isActive -> 1f
-                                    distance == 1 -> 0.55f
-                                    distance == 2 -> 0.32f
-                                    else -> 0.18f
+                                    distance == 1 -> 0.42f
+                                    distance == 2 -> 0.24f
+                                    else -> 0.14f
                                 }
                             }
 
@@ -339,14 +263,12 @@ internal fun NowPlayingLyricsView(
                             text = lyrics.plainText,
                             color = com.yuka.musicplayer.ui.theme.m3OnSurface().copy(alpha = 0.85f),
                             fontFamily = ModernSansFont,
-                            fontSize = 15.sp,
-                            lineHeight = 23.sp,
+                            fontSize = 18.sp,
+                            lineHeight = 27.sp,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
             }
-        }
-    }
 }

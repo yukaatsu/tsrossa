@@ -176,10 +176,29 @@ fun rememberDacVolumeState(
         val savedVol = loadSavedVolumeForDac(sharedPref, resolvedName, true)
         isProgrammaticVolumeSwitch = true
         state.currentVolume = savedVol
+        val allowHwMode = state.isHardwareVolumeEnabled && !isPeqEnabled && !isCompressorEnabled
         audioEngine.setSoftwareVolume(savedVol)
-        audioEngine.setHardwareVolumeEnabled(state.isHardwareVolumeEnabled)
-        state.isHardwareVolumeActive = audioEngine.isHardwareVolumeActive()
+        audioEngine.setHardwareVolumeEnabled(allowHwMode)
         state.isHardwareVolumeSupported = audioEngine.isHardwareVolumeSupported()
+        state.isHardwareVolumeActive = audioEngine.isHardwareVolumeActive()
+
+        modeSwitchJob?.cancel()
+        modeSwitchJob = coroutineScope.launch(Dispatchers.IO) {
+            delay(50L)
+            val active1 = audioEngine.isHardwareVolumeActive()
+            val supported1 = audioEngine.isHardwareVolumeSupported()
+            withContext(Dispatchers.Main) {
+                state.isHardwareVolumeSupported = supported1
+                state.isHardwareVolumeActive = active1 || (allowHwMode && supported1 && !audioEngine.isPlaying())
+            }
+            delay(75L)
+            val active2 = audioEngine.isHardwareVolumeActive()
+            val supported2 = audioEngine.isHardwareVolumeSupported()
+            withContext(Dispatchers.Main) {
+                state.isHardwareVolumeSupported = supported2
+                state.isHardwareVolumeActive = active2 || (allowHwMode && supported2 && !audioEngine.isPlaying())
+            }
+        }
     }
 
     state.onDacDetachedVolumeReset = {
@@ -210,9 +229,12 @@ fun rememberDacVolumeState(
             audioEngine.setSoftwareVolume(targetVol)
         }
         if (isDacConnected) {
-            audioEngine.setHardwareVolumeEnabled(state.isHardwareVolumeEnabled)
-            state.isHardwareVolumeActive = audioEngine.isHardwareVolumeActive()
+            val allowHwMode = state.isHardwareVolumeEnabled && !isPeqEnabled && !isCompressorEnabled
+            audioEngine.setHardwareVolumeEnabled(allowHwMode)
+            delay(50L)
             state.isHardwareVolumeSupported = audioEngine.isHardwareVolumeSupported()
+            state.isHardwareVolumeActive = audioEngine.isHardwareVolumeActive() ||
+                (allowHwMode && state.isHardwareVolumeSupported && !audioEngine.isPlaying())
         } else {
             state.isHardwareVolumeActive = false
             state.isHardwareVolumeSupported = false

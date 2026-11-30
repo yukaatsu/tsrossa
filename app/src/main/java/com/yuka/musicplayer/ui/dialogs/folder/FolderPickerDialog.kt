@@ -9,14 +9,15 @@ import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
@@ -36,14 +37,15 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.yuka.musicplayer.ui.components.*
+import com.yuka.musicplayer.ui.theme.GroupedCardPosition
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.TerminalFont
+import com.yuka.musicplayer.ui.theme.OtoRadii
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
 import com.yuka.musicplayer.ui.theme.m3SubtleFill
-import com.yuka.musicplayer.ui.theme.m3SurfaceContainerHigh
-import com.yuka.musicplayer.util.ColorContrastHelper
+import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
+import com.yuka.musicplayer.ui.theme.resolveGroupedPosition
 import com.yuka.musicplayer.util.StorageVolumeRoot
 import com.yuka.musicplayer.util.discoverAvailableMusicRoots
 import com.yuka.musicplayer.util.isAllFilesAccessGranted
@@ -62,7 +64,6 @@ fun FolderPickerDialog(
 ) {
     val context = LocalContext.current
     val accent = LocalAccentColor.current
-    val onAccent = if (ColorContrastHelper.calculateLuminance(accent) > 0.45f) Color.Black else Color.White
 
     val defaultStorageDir = remember {
         Environment.getExternalStorageDirectory()?.takeIf { it.exists() && it.canRead() }
@@ -192,56 +193,15 @@ fun FolderPickerDialog(
     CyberBottomSheet(
         visible = visible,
         onDismissRequest = onDismissRequest,
-        maxHeightFraction = 0.90f,
-        maxWidth = 460.dp
+        maxHeightFraction = 0.88f
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp)
+        OtoM3ESheetChrome(
+            eyebrow = "LIBRARY SOURCE",
+            title = "Select Music Directory",
+            description = "Choose a folder to load and scan your music collection.",
+            modifier = Modifier.fillMaxWidth()
         ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Select Music Directory",
-                        color = m3OnSurface(),
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = ModernSansFont
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = "Choose a folder to load and scan your music collection.",
-                        color = m3OnSurfaceVariant(),
-                        fontSize = 12.sp,
-                        fontFamily = ModernSansFont
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                ModalCloseButton(onClick = onDismissRequest)
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Storage Volume Quick-Jumps
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "STORAGE VOLUMES",
-                    color = accent,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = TerminalFont
-                )
-            }
+            OtoSectionEyebrow(text = "STORAGE VOLUMES")
             Spacer(modifier = Modifier.height(6.dp))
 
             LazyRow(
@@ -253,12 +213,17 @@ fun FolderPickerDialog(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(if (isSelected) accent.copy(alpha = 0.22f) else m3SubtleFill(0.10f))
+                            .background(if (isSelected) accent.copy(alpha = 0.16f) else m3SurfaceContainerLow())
+                            .border(
+                                1.dp,
+                                if (isSelected) accent.copy(alpha = 0.42f) else m3SubtleFill(0.14f),
+                                RoundedCornerShape(50)
+                            )
                             .clickable {
                                 browsingDir = root.directory
                                 manualPathInput = root.directory.absolutePath
                             }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             GlyphFolder(color = if (isSelected) accent else m3OnSurfaceVariant(), modifier = Modifier.size(14.dp))
@@ -266,7 +231,7 @@ fun FolderPickerDialog(
                             Text(
                                 text = root.label,
                                 color = if (isSelected) accent else m3OnSurface(),
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 fontFamily = ModernSansFont
                             )
@@ -278,14 +243,15 @@ fun FolderPickerDialog(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(m3SubtleFill(0.12f))
+                            .background(m3SurfaceContainerLow())
+                            .border(1.dp, m3SubtleFill(0.14f), RoundedCornerShape(50))
                             .clickable { openDocumentTreeLauncher.launch(null) }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Text(
                             text = "+ System Picker",
                             color = accent,
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = ModernSansFont
                         )
@@ -296,45 +262,48 @@ fun FolderPickerDialog(
             // Android 11+ All Files Access Recommendation Banner
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !allFilesGranted) {
                 Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFFFF9100).copy(alpha = 0.12f))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                OtoGroupedCard(
+                    position = GroupedCardPosition.SINGLE,
+                    containerColor = Color(0xFFFF9100).copy(alpha = 0.12f),
+                    onClick = { openAllFilesAccessSettings(context) }
                 ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(
-                            text = "Android 11+ Full Access Recommended",
-                            color = Color(0xFFFF9100),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = ModernSansFont
-                        )
-                        Text(
-                            text = "Enable 'All Files Access' to ensure folders with deleted .nomedia and direct FLAC files are never hidden by Android system storage.",
-                            color = m3OnSurfaceVariant(),
-                            fontSize = 10.5.sp,
-                            lineHeight = 14.sp,
-                            fontFamily = ModernSansFont
-                        )
-                    }
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color(0xFFFF9100).copy(alpha = 0.22f))
-                            .clickable { openAllFilesAccessSettings(context) }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "Enable",
-                            color = Color(0xFFFF9100),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = ModernSansFont
-                        )
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Android 11+ Full Access Recommended",
+                                color = Color(0xFFFF9100),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = ModernSansFont
+                            )
+                            Text(
+                                text = "Enable 'All Files Access' to ensure folders with deleted .nomedia and direct FLAC files are never hidden.",
+                                color = m3OnSurfaceVariant(),
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                                fontFamily = ModernSansFont
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xFFFF9100).copy(alpha = 0.22f))
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "Enable",
+                                color = Color(0xFFFF9100),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = ModernSansFont
+                            )
+                        }
                     }
                 }
             }
@@ -342,19 +311,7 @@ fun FolderPickerDialog(
             // Quick 1-Tap Detected Music Folders Section
             if (detectedAudioFolders.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "DETECTED MUSIC FOLDERS",
-                        color = accent,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = TerminalFont
-                    )
-                }
+                OtoSectionEyebrow(text = "DETECTED MUSIC FOLDERS")
                 Spacer(modifier = Modifier.height(6.dp))
 
                 LazyRow(
@@ -365,13 +322,18 @@ fun FolderPickerDialog(
                         val isSelected = browsingDir.absolutePath == item.directory.absolutePath
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSelected) accent.copy(alpha = 0.22f) else m3SubtleFill(0.08f))
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isSelected) accent.copy(alpha = 0.16f) else m3SurfaceContainerLow())
+                                .border(
+                                    1.dp,
+                                    if (isSelected) accent.copy(alpha = 0.42f) else m3SubtleFill(0.12f),
+                                    RoundedCornerShape(14.dp)
+                                )
                                 .clickable {
                                     browsingDir = item.directory
                                     manualPathInput = item.directory.absolutePath
                                 }
-                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             Column {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -407,17 +369,11 @@ fun FolderPickerDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "CURRENT DIRECTORY",
-                    color = accent,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = TerminalFont
-                )
+                OtoSectionEyebrow(text = "CURRENT DIRECTORY")
                 Text(
                     text = if (isManualInputVisible) "Tree View" else "Manual Edit",
                     color = accent,
-                    fontSize = 11.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = ModernSansFont,
                     modifier = Modifier
@@ -431,9 +387,11 @@ fun FolderPickerDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(m3SubtleFill(0.08f))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(m3SurfaceContainerLow())
+                        .border(1.dp, m3SubtleFill(0.14f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     GlyphEdit(color = accent, modifier = Modifier.size(16.dp))
@@ -449,7 +407,7 @@ fun FolderPickerDialog(
                         },
                         textStyle = TextStyle(
                             color = m3OnSurface(),
-                            fontSize = 12.sp,
+                            fontSize = 12.5.sp,
                             fontFamily = ModernSansFont
                         ),
                         singleLine = true,
@@ -462,30 +420,31 @@ fun FolderPickerDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     breadcrumbSegments.forEachIndexed { index, segment ->
                         val isLast = index == breadcrumbSegments.lastIndex
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isLast) accent.copy(alpha = 0.18f) else Color.Transparent)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isLast) accent.copy(alpha = 0.16f) else Color.Transparent)
                                 .clickable {
                                     browsingDir = segment.directory
                                     manualPathInput = segment.directory.absolutePath
                                 }
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
                         ) {
                             Text(
                                 text = segment.title,
                                 color = if (isLast) accent else m3OnSurfaceVariant(),
-                                fontSize = 11.5.sp,
-                                fontWeight = if (isLast) FontWeight.Bold else FontWeight.Normal,
+                                fontSize = 12.sp,
+                                fontWeight = if (isLast) FontWeight.Bold else FontWeight.Medium,
                                 fontFamily = ModernSansFont
                             )
                         }
                         if (!isLast) {
-                            GlyphChevronRight(color = m3OnSurfaceVariant().copy(alpha = 0.4f), modifier = Modifier.size(12.dp))
+                            GlyphChevronRight(color = m3OnSurfaceVariant().copy(alpha = 0.45f), modifier = Modifier.size(12.dp))
                         }
                     }
                 }
@@ -493,41 +452,44 @@ fun FolderPickerDialog(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Subdirectories List
+            // Subdirectories M3E Grouped List
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .heightIn(max = 280.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .heightIn(max = 260.dp),
+                verticalArrangement = Arrangement.spacedBy(OtoRadii.GroupedGap)
             ) {
-                // Up/Parent Folder Row
                 if (canNavigateParent) {
                     item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(m3SubtleFill(0.05f))
-                                .clickable {
-                                    browsingDir.parentFile?.let { p ->
-                                        browsingDir = p
-                                        manualPathInput = p.absolutePath
-                                    }
+                        OtoGroupedCard(
+                            position = GroupedCardPosition.SINGLE,
+                            containerColor = accent.copy(alpha = 0.10f),
+                            onClick = {
+                                browsingDir.parentFile?.let { p ->
+                                    browsingDir = p
+                                    manualPathInput = p.absolutePath
                                 }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            }
                         ) {
-                            GlyphFolderOpen(color = accent, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = ".. (Parent Folder)",
-                                color = accent,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = ModernSansFont
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                GlyphFolderOpen(color = accent, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = ".. (Parent Folder)",
+                                    color = accent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = ModernSansFont
+                                )
+                            }
                         }
+                        Spacer(modifier = Modifier.height(4.dp))
                     }
                 }
 
@@ -542,112 +504,91 @@ fun FolderPickerDialog(
                             Text(
                                 text = "No accessible subfolders",
                                 color = m3OnSurfaceVariant(),
-                                fontSize = 12.sp,
+                                fontSize = 12.5.sp,
                                 fontFamily = ModernSansFont
                             )
                         }
                     }
                 } else {
-                    items(subdirectories) { dir ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(m3SubtleFill(0.04f))
-                                .clickable {
-                                    browsingDir = dir
-                                    manualPathInput = dir.absolutePath
-                                }
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    itemsIndexed(subdirectories, key = { _, d -> d.absolutePath }) { index, dir ->
+                        OtoGroupedCard(
+                            position = resolveGroupedPosition(index, subdirectories.size),
+                            containerColor = m3SurfaceContainerLow(),
+                            onClick = {
+                                browsingDir = dir
+                                manualPathInput = dir.absolutePath
+                            }
                         ) {
-                            GlyphFolder(color = accent.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = dir.name,
-                                color = m3OnSurface(),
-                                fontSize = 12.5.sp,
-                                fontFamily = ModernSansFont,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            // Quick 1-Tap Select Pill Button on each row
-                            Box(
+                            Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(accent.copy(alpha = 0.16f))
-                                    .clickable {
-                                        onSelectDirectory(dir)
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                GlyphFolder(color = accent.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(12.dp))
                                 Text(
-                                    text = "Select",
-                                    color = accent,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = ModernSansFont
+                                    text = dir.name,
+                                    color = m3OnSurface(),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = ModernSansFont,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(accent.copy(alpha = 0.16f))
+                                        .clickable { onSelectDirectory(dir) }
+                                        .padding(horizontal = 11.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = "Select",
+                                        color = accent,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = ModernSansFont
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Action Buttons
+            // OtoTonalButton Action Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(m3SurfaceContainerHigh())
-                        .clickable { onDismissRequest() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Cancel",
-                        color = m3OnSurfaceVariant(),
-                        fontSize = 13.sp,
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+                OtoTonalButton(
+                    text = "Cancel",
+                    onClick = onDismissRequest,
+                    height = 46.dp,
+                    modifier = Modifier.weight(1f)
+                )
 
-                Box(
-                    modifier = Modifier
-                        .weight(1.6f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(accent)
-                        .clickable {
-                            val chosen = File(manualPathInput.trim())
-                            val finalDir = if (isManualInputVisible && chosen.exists() && chosen.isDirectory && chosen.canRead()) chosen else browsingDir
-                            if (finalDir.exists() && finalDir.isDirectory && finalDir.canRead()) {
-                                onSelectDirectory(finalDir)
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Use Current Folder",
-                        color = onAccent,
-                        fontSize = 13.sp,
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                OtoTonalButton(
+                    text = "Use Current Folder",
+                    onClick = {
+                        val chosen = File(manualPathInput.trim())
+                        val finalDir = if (isManualInputVisible && chosen.exists() && chosen.isDirectory && chosen.canRead()) chosen else browsingDir
+                        if (finalDir.exists() && finalDir.isDirectory && finalDir.canRead()) {
+                            onSelectDirectory(finalDir)
+                        }
+                    },
+                    filled = true,
+                    height = 46.dp,
+                    modifier = Modifier.weight(1.5f)
+                )
             }
+            Spacer(modifier = Modifier.height(4.dp))
         }
     }
 }

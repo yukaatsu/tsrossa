@@ -2,14 +2,11 @@ package com.yuka.musicplayer.ui.dialogs
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,21 +18,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.audio.AudioEngine
 import com.yuka.musicplayer.ui.components.CyberBottomSheet
-import com.yuka.musicplayer.ui.components.GlyphVolume
-import com.yuka.musicplayer.ui.components.GlyphVolumeMute
+import com.yuka.musicplayer.ui.components.OtoM3ESheetChrome
+import com.yuka.musicplayer.ui.components.OtoSegmentedPillRow
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.TerminalFont
+import com.yuka.musicplayer.ui.theme.OtoMonoFont
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
 import com.yuka.musicplayer.ui.theme.m3SubtleFill
@@ -77,6 +70,7 @@ fun VolumeModalSheet(
     CyberBottomSheet(
         visible = visible,
         onDismissRequest = onDismissRequest,
+        maxHeightFraction = 0.50f,
         wrapHeight = true
     ) {
         val displayVolume = if (isUserDragging) localVolume else currentVolume.coerceIn(0f, 1f)
@@ -92,171 +86,45 @@ fun VolumeModalSheet(
             }
         }
 
-        val onSurface = m3OnSurface()
         val onSurfaceVariant = m3OnSurfaceVariant()
         val trackBgColor = m3SubtleFill(alpha = 0.12f)
         val trackFillColor = accent.copy(alpha = 0.36f)
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // Header Row: Volume Mode & Live Readout
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f, fill = false),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (volPercent <= 0) {
-                        GlyphVolumeMute(color = accent, modifier = Modifier.size(20.dp))
-                    } else {
-                        GlyphVolume(color = accent, modifier = Modifier.size(20.dp))
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text(
-                            text = "Master Output Gain",
-                            color = onSurface,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = ModernSansFont
-                        )
-                        Text(
-                            text = "Swipe horizontally to adjust volume",
-                            color = onSurfaceVariant,
-                            fontSize = 11.sp,
-                            fontFamily = ModernSansFont
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(8.dp))
+        OtoM3ESheetChrome(
+            eyebrow = "PRECISION AUDIO GAIN",
+            title = "Master Output Gain",
+            description = "Swipe horizontally to adjust volume",
+            trailing = {
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = "$volPercent%",
                         color = accent,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = TerminalFont
+                        fontFamily = OtoMonoFont
                     )
                     Text(
                         text = dbText,
                         color = onSurfaceVariant,
                         fontSize = 10.5.sp,
-                        fontFamily = TerminalFont
+                        fontFamily = OtoMonoFont
                     )
                 }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Dedicated Toggle Button: UNIVERSAL 64-BIT DSP <-> HYBRID HARDWARE UAC
-            val isUacModeSelected = isHardwareVolumeEnabled
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(onSurface.copy(alpha = 0.06f))
-                    .border(
-                        width = 1.dp,
-                        color = onSurface.copy(alpha = 0.10f),
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Option 1: UNIVERSAL 64-BIT DSP
-                val dspSelected = !isUacModeSelected
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            if (dspSelected) accent.copy(alpha = 0.18f)
-                            else Color.Transparent
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = if (dspSelected) accent.copy(alpha = 0.55f) else Color.Transparent,
-                            shape = RoundedCornerShape(10.dp)
-                        )
-                        .semantics {
-                            role = Role.RadioButton
-                            this.selected = dspSelected
-                        }
-                        .clickable(enabled = onToggleHardwareVolume != null) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            if (isUacModeSelected) {
-                                onToggleHardwareVolume?.invoke(false)
-                            } else {
-                                onToggleHardwareVolume?.invoke(true)
-                            }
-                        }
-                        .padding(vertical = 10.dp, horizontal = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "UNIVERSAL 64-BIT DSP",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (dspSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                            letterSpacing = 0.6.sp,
-                            fontSize = 10.sp
-                        ),
-                        color = if (dspSelected) accent else onSurface.copy(alpha = 0.55f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            // Idempotent Segmented Toggle: UNIVERSAL 64-BIT DSP <-> HYBRID HARDWARE UAC
+            OtoSegmentedPillRow(
+                options = listOf("Universal 64-Bit DSP", "Hybrid Hardware UAC"),
+                selectedIndex = if (isHardwareVolumeEnabled) 1 else 0,
+                onSelect = { idx ->
+                    val targetHardwareEnabled = idx == 1
+                    if (targetHardwareEnabled != isHardwareVolumeEnabled && onToggleHardwareVolume != null) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onToggleHardwareVolume(targetHardwareEnabled)
+                    }
                 }
-
-                // Option 2: HYBRID HARDWARE UAC
-                val uacSelected = isUacModeSelected
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            if (uacSelected) accent.copy(alpha = 0.18f)
-                            else Color.Transparent
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = if (uacSelected) accent.copy(alpha = 0.55f) else Color.Transparent,
-                            shape = RoundedCornerShape(10.dp)
-                        )
-                        .semantics {
-                            role = Role.RadioButton
-                            this.selected = uacSelected
-                        }
-                        .clickable(enabled = onToggleHardwareVolume != null) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            if (!isUacModeSelected) {
-                                onToggleHardwareVolume?.invoke(true)
-                            } else {
-                                onToggleHardwareVolume?.invoke(false)
-                            }
-                        }
-                        .padding(vertical = 10.dp, horizontal = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "HYBRID HARDWARE UAC",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (uacSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                            letterSpacing = 0.6.sp,
-                            fontSize = 10.sp
-                        ),
-                        color = if (uacSelected) accent else onSurface.copy(alpha = 0.55f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -289,7 +157,7 @@ fun VolumeModalSheet(
                     text = statusText,
                     color = if (isHardwareVolumeActive) Color(0xFFFFD700) else onSurfaceVariant.copy(alpha = 0.75f),
                     fontSize = 10.sp,
-                    fontFamily = TerminalFont,
+                    fontFamily = OtoMonoFont,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -373,7 +241,7 @@ fun VolumeModalSheet(
                         text = "0%",
                         color = m3OnSurfaceVariant(),
                         fontSize = 12.sp,
-                        fontFamily = TerminalFont,
+                        fontFamily = OtoMonoFont,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
@@ -387,7 +255,7 @@ fun VolumeModalSheet(
                         text = "100%",
                         color = accent,
                         fontSize = 12.sp,
-                        fontFamily = TerminalFont,
+                        fontFamily = OtoMonoFont,
                         fontWeight = FontWeight.SemiBold
                     )
                 }

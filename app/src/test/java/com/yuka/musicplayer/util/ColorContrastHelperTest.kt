@@ -18,9 +18,8 @@ class ColorContrastHelperTest {
     @Test
     fun testMonochromeColorIsInfusedWithTint() {
         val pureGrey = Color(0xFF404040)
-        val fallback = Color(0xFFFF85A1)
-        val normalized = ColorContrastHelper.normalizeDynamicAccent(pureGrey, fallback)
-        assertTrue("Zero saturation colors should blend with fallback tint", normalized != pureGrey)
+        val normalized = ColorContrastHelper.normalizeDynamicAccent(pureGrey)
+        assertTrue("Zero saturation colors should adjust from raw grey", normalized != pureGrey)
     }
 
     @Test
@@ -50,8 +49,7 @@ class ColorContrastHelperTest {
     @Test
     fun testMonochromeFallbackPreservesAchromaticSilver() {
         val grey = Color(0xFF505050)
-        val white = Color(0xFFFFFFFF)
-        val normalized = ColorContrastHelper.normalizeDynamicAccent(grey, fallbackColor = white)
+        val normalized = ColorContrastHelper.normalizeDynamicAccent(grey)
         // Red, green, blue should remain identical (pure silver-white)
         assertEquals(normalized.red, normalized.green, 0.001f)
         assertEquals(normalized.green, normalized.blue, 0.001f)

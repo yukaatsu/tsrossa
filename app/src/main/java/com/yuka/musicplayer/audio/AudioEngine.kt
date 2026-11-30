@@ -123,6 +123,38 @@ class AudioEngine {
         }
 
         /**
+         * Pure-math mirror of C++ `should_prefer_high_precision_altsetting()`:
+         * promotes 16-bit PCM to a 24/32-bit USB container whenever PEQ, Compressor,
+         * Universal 64-Bit DSP attenuation, or Hybrid Hardware UAC residual software trim is active.
+         */
+        @JvmStatic
+        fun shouldPreferHighPrecisionAltSetting(
+            slider: Float,
+            preferHardwareVolume: Boolean,
+            isHardwareVolumeSupported: Boolean,
+            minDb: Short,
+            maxDb: Short,
+            resDb: Short,
+            peqEffective: Boolean,
+            compEffective: Boolean
+        ): Boolean {
+            if (peqEffective || compEffective) return true
+            if (slider >= 0.999f || slider <= 0.0f) return false
+            if (!preferHardwareVolume || !isHardwareVolumeSupported) return true
+            val sanitized = sanitizeUacVolumeRange(minDb, maxDb, resDb)
+            val qTarget = quantizeHardwareVolumeTarget(
+                slider = slider,
+                minDb = sanitized.minDb,
+                maxDb = sanitized.maxDb,
+                resDb = sanitized.resDb,
+                preferHardwareVolume = true
+            )
+            val appliedHwDb = (qTarget.toInt() - sanitized.maxDb.toInt()) / 256.0f
+            val residualDb = sliderToPerceptualDb(slider) - appliedHwDb
+            return residualDb < -0.05f
+        }
+
+        /**
          * Pure-math mirror of C++ `decode_uac_feedback_q16()` for JVM unit verification.
          * Decodes UAC1 (10.14) / UAC2 (16.16) explicit feedback payloads with ALSA quirk
          * normalization and strict ±1.5% sanity bounds. Returns null if invalid/out-of-range.

@@ -1,6 +1,5 @@
 package com.yuka.musicplayer.ui.views.settings
 
-import android.content.SharedPreferences
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,12 +17,16 @@ import com.yuka.musicplayer.ui.components.GlyphEqualizer
 import com.yuka.musicplayer.ui.components.GlyphWarning
 import com.yuka.musicplayer.ui.components.TactileBox
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.TerminalFont
-import com.yuka.musicplayer.ui.theme.TerminalGray
+
+internal fun normalizeDefaultLaunchScreen(rawScreen: String): String {
+    return when (rawScreen) {
+        "HOME", "LIBRARY", "FOLDERS", "PLAYLIST" -> rawScreen
+        else -> "HOME"
+    }
+}
 
 @Composable
 fun PlaybackLaunchSection(
-    prefs: SharedPreferences,
     keepAwake: Boolean,
     onKeepAwakeChange: (Boolean) -> Unit,
     defaultScreen: String,
@@ -42,10 +45,7 @@ fun PlaybackLaunchSection(
             title = "Keep screen awake",
             subtitle = "Prevent display timeout when audio is actively playing",
             isChecked = keepAwake,
-            onCheckedChange = { awake ->
-                onKeepAwakeChange(awake)
-                prefs.edit().putBoolean("keep_awake", awake).apply()
-            }
+            onCheckedChange = onKeepAwakeChange
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -59,18 +59,16 @@ fun PlaybackLaunchSection(
         Spacer(modifier = Modifier.height(8.dp))
 
         val screens = listOf(
-            "LIBRARY" to "Library",
-            "PLAYLIST" to "Playlist",
-            "SETTINGS" to "Settings"
+            "HOME" to "Home",
+            "LIBRARY" to "Songs",
+            "FOLDERS" to "Folders",
+            "PLAYLIST" to "Playlists"
         )
-        val currentScreen = if (defaultScreen == "TRACK") "LIBRARY" else defaultScreen
+        val currentScreen = normalizeDefaultLaunchScreen(defaultScreen)
         SettingsSegmentedControl(
             items = screens,
             selectedItem = currentScreen,
-            onItemSelected = { screen ->
-                onDefaultScreenChange(screen)
-                prefs.edit().putString("default_screen", screen).apply()
-            }
+            onItemSelected = onDefaultScreenChange
         )
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -91,11 +89,7 @@ fun PlaybackLaunchSection(
         SettingsSegmentedControl(
             items = bufferProfiles,
             selectedItem = usbBufferProfile,
-            onItemSelected = { profile ->
-                onUsbBufferProfileChange(profile)
-                prefs.edit().putInt("usb_buffer_profile", profile).apply()
-                com.yuka.musicplayer.audio.AudioEngine.applyBufferProfile(profile)
-            }
+            onItemSelected = onUsbBufferProfileChange
         )
 
         Spacer(modifier = Modifier.height(16.dp))

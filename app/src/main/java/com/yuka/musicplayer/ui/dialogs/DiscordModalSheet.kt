@@ -15,13 +15,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.ui.components.*
 import com.yuka.musicplayer.ui.theme.*
-import com.yuka.musicplayer.util.ColorContrastHelper
 
 const val DISCORD_INVITE_URL = "https://discord.gg/VJZgdF6Fq8"
 
@@ -31,7 +29,7 @@ fun DiscordModalPanel(
     onClose: () -> Unit
 ) {
     val accent = LocalAccentColor.current
-    val onAccent = if (ColorContrastHelper.calculateLuminance(accent) > 0.45f) Color.Black else Color.White
+    val onAccent = resolveOnAccentColor(accent)
 
     val openDiscordUrl = {
         try {
@@ -44,53 +42,23 @@ fun DiscordModalPanel(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp)
-    ) {
-        // Modal Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+    OtoM3ESheetChrome(
+        eyebrow = "COMMUNITY & BETA",
+        title = "tsrossa Community",
+        description = "Discord Server & Bug Reports",
+        trailing = {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.16f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    GlyphDiscord(color = accent, modifier = Modifier.size(20.dp))
-                }
-                Column {
-                    Text(
-                        text = "tsrossa Community",
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        color = m3OnSurface()
-                    )
-                    Text(
-                        text = "Discord Server & Bug Reports",
-                        fontFamily = ModernSansFont,
-                        fontSize = 12.sp,
-                        color = m3OnSurfaceVariant()
-                    )
-                }
+                GlyphDiscord(color = accent, modifier = Modifier.size(20.dp))
             }
-
-            ModalCloseButton(onClick = onClose)
-        }
-
-        // Scrollable Body
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
         val scrollState = rememberScrollState()
         Column(
             modifier = Modifier
@@ -98,16 +66,14 @@ fun DiscordModalPanel(
                 .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Bug Report & Technical Support Callout
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(m3SurfaceContainerHigh().copy(alpha = 0.7f))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
-                    .padding(14.dp)
+            OtoGroupedCard(
+                position = GroupedCardPosition.SINGLE,
+                containerColor = m3SurfaceContainerLow()
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -131,13 +97,12 @@ fun DiscordModalPanel(
                 }
             }
 
-            // 2. Community & Audiophile Discussion Card
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(OtoRadii.GroupedOuter))
                     .background(accent.copy(alpha = 0.12f))
-                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .border(1.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(OtoRadii.GroupedOuter))
                     .padding(14.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -169,16 +134,14 @@ fun DiscordModalPanel(
                 }
             }
 
-            // 3. Beta Tester Recruitment Callout
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(m3SurfaceContainerHigh().copy(alpha = 0.7f))
-                    .border(0.8.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                    .padding(14.dp)
+            OtoGroupedCard(
+                position = GroupedCardPosition.SINGLE,
+                containerColor = m3SurfaceContainerLow()
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -220,55 +183,26 @@ fun DiscordModalPanel(
             Spacer(modifier = Modifier.height(4.dp))
         }
 
-        // Action Buttons (Sticky Footer)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp, bottom = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Primary Discord Button
-            TactileBox(
+            OtoTonalButton(
+                text = "Join Discord Server",
                 onClick = openDiscordUrl,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accent)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    GlyphDiscord(color = onAccent, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Join Discord Server (Bug Reports & Community)",
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = onAccent
-                    )
-                }
-            }
+                filled = true,
+                leadingIcon = { GlyphDiscord(color = onAccent, modifier = Modifier.size(18.dp)) },
+                modifier = Modifier.fillMaxWidth()
+            )
 
-            // Secondary Dismiss Button
-            TactileBox(
+            OtoTonalButton(
+                text = "Continue to App",
                 onClick = onClose,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(m3SurfaceContainerHigh().copy(alpha = 0.6f))
-            ) {
-                Text(
-                    text = "Continue to App",
-                    fontFamily = ModernSansFont,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                    color = m3OnSurfaceVariant()
-                )
-            }
+                height = 42.dp,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

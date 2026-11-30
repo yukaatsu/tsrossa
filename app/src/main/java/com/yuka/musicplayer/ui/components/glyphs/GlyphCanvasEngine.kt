@@ -5,14 +5,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -21,52 +22,65 @@ import com.yuka.musicplayer.ui.theme.m3OnSurface
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Reusable, high-performance Phosphor Icons vector canvas.
- * Built on the official Phosphor 256x256 viewBox grid.
- * https://github.com/phosphor-icons/homepage#phosphor-icons
+ * High-performance Material Symbols Rounded vector canvas engine.
+ * Eliminates per-frame `vararg` array allocation and CPU `Path.transform(Matrix)` copies
+ * by caching immutable parsed base paths and scaling purely on the GPU via `withTransform`.
  */
-internal val phosphorPathCache = ConcurrentHashMap<String, Path>()
+internal val vectorPathCache = ConcurrentHashMap<String, Path>()
 
-@Composable
-fun PhosphorIconCanvas(
-    vararg svgPathsData: String,
-    color: Color,
-    contentDescription: String,
-    modifier: Modifier = Modifier.size(20.dp),
-    filled: Boolean = true,
-    strokeWidth: Float = 0f
-) {
-    val basePaths = remember(svgPathsData) {
-        svgPathsData.map { data ->
-            phosphorPathCache.getOrPut(data) {
-                PathParser().parsePathString(data).toPath()
+internal fun getCachedVectorPath(pathData: String, evenOdd: Boolean = false): Path {
+    val cacheKey = if (evenOdd) "eo:$pathData" else pathData
+    return vectorPathCache.getOrPut(cacheKey) {
+        PathParser().parsePathString(pathData).toPath().apply {
+            if (evenOdd) {
+                fillType = PathFillType.EvenOdd
             }
         }
     }
-    val scaledPath = remember { Path() }
-    val matrix = remember { Matrix() }
+}
 
-    Canvas(modifier = modifier.semantics { this.contentDescription = contentDescription }) {
-        val minDim = size.minDimension
-        val strokeStyle = if (strokeWidth > 0f) {
+@Composable
+fun MaterialRoundedIconCanvas(
+    svgPathData: String,
+    color: Color,
+    contentDescription: String,
+    modifier: Modifier = Modifier.size(20.dp),
+    viewportSize: Float = 24f,
+    filled: Boolean = true,
+    strokeWidthFraction: Float = 0f,
+) {
+    val basePath = remember(svgPathData) {
+        getCachedVectorPath(svgPathData)
+    }
+
+    Canvas(
+        modifier = modifier.semantics {
+            this.contentDescription = contentDescription
+        }
+    ) {
+        val safeViewport = viewportSize.coerceAtLeast(1f)
+        val scale = minOf(size.width, size.height) / safeViewport
+        val left = (size.width - safeViewport * scale) * 0.5f
+        val top = (size.height - safeViewport * scale) * 0.5f
+        val strokeStyle = if (strokeWidthFraction > 0f) {
             Stroke(
-                width = (strokeWidth / 256f) * minDim,
+                width = strokeWidthFraction * safeViewport,
                 cap = StrokeCap.Round,
-                join = StrokeJoin.Round
+                join = StrokeJoin.Round,
             )
-        } else null
+        } else {
+            null
+        }
 
-        for (basePath in basePaths) {
-            scaledPath.reset()
-            scaledPath.addPath(basePath)
-            matrix.reset()
-            matrix.scale(size.width / 256f, size.height / 256f)
-            scaledPath.transform(matrix)
+        withTransform({
+            translate(left = left, top = top)
+            scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
+        }) {
             if (filled) {
-                drawPath(path = scaledPath, color = color, style = Fill)
+                drawPath(path = basePath, color = color, style = Fill)
             }
             if (strokeStyle != null) {
-                drawPath(path = scaledPath, color = color, style = strokeStyle)
+                drawPath(path = basePath, color = color, style = strokeStyle)
             }
         }
     }
@@ -78,13 +92,13 @@ fun PhosphorIconCanvas(
 // (5 Alabaster/White Note & Outer Petals + 5 Crimson Rose Petals with EvenOdd Cutout)
 // ==========================================
 
-private data class TsrossaLogoLayer(
+internal data class TsrossaLogoLayer(
     val pathData: String,
     val isCrimsonPetal: Boolean,
     val isEvenOdd: Boolean = false
 )
 
-private val tsrossaIcon1024Layers = arrayOf(
+internal val tsrossaIcon1024Layers = arrayOf(
     // 1. Windswept Upper-Left Rose Petal (Crimson)
     TsrossaLogoLayer(
         pathData = "M 35.8,34.8 A 14.0,14.0 0 0,1 50.2,24.6 A 14.0,14.0 0 0,1 35.8,34.8 Z",
@@ -146,35 +160,26 @@ fun GlyphTsrossaLogoSilhouette(
 ) {
     val parsedLayers = remember {
         tsrossaIcon1024Layers.map { layer ->
-            val path = phosphorPathCache.getOrPut("tsrossa_1024_" + layer.pathData) {
-                PathParser().parsePathString(layer.pathData).toPath()
-            }
-            if (layer.isEvenOdd) {
-                path.fillType = PathFillType.EvenOdd
-            }
-            Pair(path, layer.isCrimsonPetal)
+            val path = getCachedVectorPath(layer.pathData, evenOdd = layer.isEvenOdd)
+            path to layer.isCrimsonPetal
         }
     }
-    val transformedPath = remember { Path() }
-    val matrix = remember { Matrix() }
 
     Canvas(modifier = modifier.semantics { this.contentDescription = "tsrossa Logo" }) {
         val contentWidth = 59.0f
         val contentHeight = 61.0f
         val scale = minOf(size.width / contentWidth, size.height / contentHeight)
-        val left = (size.width - contentWidth * scale) / 2f
-        val top = (size.height - contentHeight * scale) / 2f
+        val left = (size.width - contentWidth * scale) * 0.5f
+        val top = (size.height - contentHeight * scale) * 0.5f
 
-        for ((basePath, isCrimson) in parsedLayers) {
-            transformedPath.reset()
-            transformedPath.fillType = basePath.fillType
-            transformedPath.addPath(basePath)
-            matrix.reset()
-            matrix.translate(left - 24.5f * scale, top - 22.0f * scale)
-            matrix.scale(scale, scale)
-            transformedPath.transform(matrix)
-            val fillCol = if (isCrimson) crimsonColor else color
-            drawPath(path = transformedPath, color = fillCol, style = Fill)
+        withTransform({
+            translate(left = left - 24.5f * scale, top = top - 22.0f * scale)
+            scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
+        }) {
+            for ((basePath, isCrimson) in parsedLayers) {
+                val fillCol = if (isCrimson) crimsonColor else color
+                drawPath(path = basePath, color = fillCol, style = Fill)
+            }
         }
     }
 }

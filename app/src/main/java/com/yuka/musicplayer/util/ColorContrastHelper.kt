@@ -161,10 +161,8 @@ object ColorContrastHelper {
      * - If saturation is near-zero (greyscale/monochrome art), infuses fallback tint.
      * - Clamps minimum brightness/lightness in HSV space.
      */
-    @Suppress("UNUSED_PARAMETER")
     fun normalizeDynamicAccent(
-        color: Color,
-        fallbackColor: Color = Color(0xFFFF85A1)
+        color: Color
     ): Color {
         val r = color.red
         val g = color.green
@@ -279,12 +277,12 @@ object ColorContrastHelper {
                 if (trackDominantColor == null || trackDominantColor == Color(0xFF00FF00)) {
                     wallpaperColor ?: userFixedColor
                 } else {
-                    normalizeDynamicAccent(trackDominantColor, userFixedColor)
+                    normalizeDynamicAccent(trackDominantColor)
                 }
             }
             else -> {
                 if (trackDominantColor != null && trackDominantColor != Color(0xFF00FF00)) {
-                    normalizeDynamicAccent(trackDominantColor, userFixedColor)
+                    normalizeDynamicAccent(trackDominantColor)
                 } else {
                     wallpaperColor ?: userFixedColor
                 }

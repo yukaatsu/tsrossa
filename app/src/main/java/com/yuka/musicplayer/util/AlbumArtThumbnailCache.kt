@@ -27,8 +27,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.palette.graphics.Palette
 import com.yuka.musicplayer.model.ScannedMusicItem
+import com.yuka.musicplayer.ui.components.LocalListScrollStateFlow
 import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -38,7 +40,7 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 object AlbumArtThumbnailCache {
-    private val decodeSemaphore = Semaphore(3)
+    private val decodeSemaphore = Semaphore(2)
     private val maxMemory = (Runtime.getRuntime().maxMemory() / 1024).toInt()
     // Allocate up to 48MB for in-RAM thumbnails (each 96x96 RGB_565 bitmap is only ~18KB, holding ~2,500+ tracks in RAM)
     private val cacheSize = (maxMemory / 8).coerceIn(16 * 1024, 48 * 1024)
@@ -119,11 +121,7 @@ object AlbumArtThumbnailCache {
 
     fun getImageBitmap(filePath: String): ImageBitmap? {
         if (filePath.isEmpty()) return null
-        ramImageBitmapMap[filePath]?.let { return it }
-        val bmp = lruCache.get(filePath) ?: return null
-        val img = bmp.asImageBitmap()
-        ramImageBitmapMap[filePath] = img
-        return img
+        return ramImageBitmapMap[filePath]
     }
 
     fun isKnownMissingArt(filePath: String): Boolean = negativeCache[filePath] == true
@@ -261,16 +259,23 @@ object AlbumArtThumbnailCache {
         }
     }
 
+    private val hexDigits = "0123456789abcdef".toCharArray()
+
     fun cacheKey(filePath: String, lastModified: Long): String {
         val memoryKey = "$filePath:$lastModified"
         fileKeyCache[memoryKey]?.let { return it }
-        val raw = "$filePath:$lastModified"
         val computed = try {
             val md = MessageDigest.getInstance("MD5")
-            val digest = md.digest(raw.toByteArray(Charsets.UTF_8))
-            digest.joinToString("") { "%02x".format(it) }
+            val digest = md.digest(memoryKey.toByteArray(Charsets.UTF_8))
+            val chars = CharArray(digest.size * 2)
+            for (i in digest.indices) {
+                val b = digest[i].toInt() and 0xFF
+                chars[i * 2] = hexDigits[b ushr 4]
+                chars[i * 2 + 1] = hexDigits[b and 0x0F]
+            }
+            String(chars)
         } catch (_: Throwable) {
-            (raw.hashCode().toLong() and 0xFFFFFFFFL).toString(16)
+            (memoryKey.hashCode().toLong() and 0xFFFFFFFFL).toString(16)
         }
         if (lastModified > 0L) {
             fileKeyCache[memoryKey] = computed
@@ -299,7 +304,7 @@ object AlbumArtThumbnailCache {
      * Throttled with micro-delays to eliminate GC AllocSpace spikes during startup/scrolling.
      */
     suspend fun prewarmLibraryThumbnails(items: List<ScannedMusicItem>) = withContext(Dispatchers.IO) {
-        kotlinx.coroutines.delay(500)
+        kotlinx.coroutines.delay(1200)
         var prewarmedCount = 0
         for (item in items) {
             if (!item.isSupported) continue
@@ -310,10 +315,11 @@ object AlbumArtThumbnailCache {
             }
             loadThumbnail(path, targetSizePx = 96, knownLastModified = item.dateModified)
             prewarmedCount++
-            if (prewarmedCount % 3 == 0) {
-                kotlinx.coroutines.delay(30) // Yield thread so young generation GC can collect ByteArrays smoothly
+            if (prewarmedCount % 2 == 0) {
+                kotlinx.coroutines.yield()
+                kotlinx.coroutines.delay(24) // Yield thread so young generation GC stays silent during startup
             }
-            if (prewarmedCount >= 24) break // Limit initial prewarm batch so startup & early scroll remain buttery smooth
+            if (prewarmedCount >= 16) break // Prewarm initial visible viewport only; rest load lazily on idle
         }
     }
 
@@ -446,34 +452,48 @@ object AlbumArtThumbnailCache {
     }
 }
 
+private val DefaultThumbnailShape12 = RoundedCornerShape(12.dp)
+
 @Composable
 fun TrackAlbumThumbnail(
     filePath: String,
     isCurrentTrack: Boolean,
     @Suppress("UNUSED_PARAMETER") currentTrackArt: Bitmap? = null,
+    knownLastModified: Long = 0L,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 12.dp,
+    containerColor: Color = m3SurfaceContainerLow(),
     fallback: @Composable () -> Unit
 ) {
     val initialImage = remember(filePath) { AlbumArtThumbnailCache.getImageBitmap(filePath) }
     var imageBitmap by remember(filePath) { mutableStateOf(initialImage) }
+    val scrollStateFlow = LocalListScrollStateFlow.current
 
     if (imageBitmap == null && filePath.isNotEmpty() && !AlbumArtThumbnailCache.isKnownMissingArt(filePath)) {
         LaunchedEffect(filePath) {
-            // Scroll-aware debounce (35ms ~ 2-4 frames). When user is fast-flinging,
-            // rows flying past are cancelled before triggering expensive decoder allocation.
-            kotlinx.coroutines.delay(35)
-            val bmp = AlbumArtThumbnailCache.loadThumbnail(filePath, targetSizePx = 96)
+            if (scrollStateFlow.value) {
+                scrollStateFlow.first { !it }
+                kotlinx.coroutines.delay(20)
+            } else {
+                kotlinx.coroutines.delay(16)
+            }
+            val bmp = AlbumArtThumbnailCache.loadThumbnail(
+                filePath = filePath,
+                targetSizePx = 96,
+                knownLastModified = knownLastModified
+            )
             if (bmp != null) {
                 imageBitmap = AlbumArtThumbnailCache.getImageBitmap(filePath) ?: bmp.asImageBitmap()
             }
         }
     }
 
+    val clipShape = if (cornerRadius == 12.dp) DefaultThumbnailShape12 else remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(m3SurfaceContainerLow()),
+            .clip(clipShape)
+            .background(containerColor),
         contentAlignment = Alignment.Center
     ) {
         val activeImg = imageBitmap

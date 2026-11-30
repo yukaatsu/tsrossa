@@ -1,196 +1,177 @@
 package com.yuka.musicplayer.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.model.ViewState
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
-import com.yuka.musicplayer.ui.theme.LocalIsDarkTheme
-import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.glassMorphic
+import com.yuka.musicplayer.ui.theme.OtoBodyFont
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
+import com.yuka.musicplayer.ui.theme.m3SurfaceContainer
+
+private val NavDestinations = listOf(
+    ViewState.HOME to "Home",
+    ViewState.LIBRARY to "Songs",
+    ViewState.FOLDERS to "Folders",
+    ViewState.PLAYLIST to "Playlists"
+)
+
+private val ActivePillShape = RoundedCornerShape(15.dp)
+
+private fun resolveDestinationIndex(view: ViewState): Int {
+    val idx = NavDestinations.indexOfFirst { it.first == view }
+    return if (idx >= 0) idx else 0
+}
 
 /**
- * Authentic Material 3 Glassmorphic NavigationBar:
- * - Contains Library and Playlist (Settings moved to Top App Banner).
- * - Full glassmorphism (opacity = 0.85f + accent tint).
- * - Long-press hold reveals floating tooltip with menu name.
+ * Edge-to-Edge Material 3 NavigationBar with a single GPU-driven sliding indicator pill:
+ * - Zero `animate*AsState` per-tab recomposition storm.
+ * - Zero long-press disambiguation delay: taps fire immediately with Frame-0 optimistic indicator glide.
  */
 @Composable
 fun BottomNavigationBar(
     currentView: ViewState,
-    @Suppress("UNUSED_PARAMETER") bgMode: String = "SIGNATURE",
     onNavClick: (ViewState) -> Unit
 ) {
-    val items = listOf(
-        ViewState.LIBRARY to "Library",
-        ViewState.PLAYLIST to "Playlist"
-    )
-
     val accent = LocalAccentColor.current
-    val isDark = LocalIsDarkTheme.current
-    val navBarBg = com.yuka.musicplayer.ui.theme.m3SurfaceContainer().copy(alpha = 1f)
+    val navBarBg = m3SurfaceContainer().copy(alpha = 1f)
+    val inactiveColor = m3OnSurfaceVariant()
 
-    var heldItem by remember { mutableStateOf<ViewState?>(null) }
-    val haptic = LocalHapticFeedback.current
+    var optimisticSelectedView by remember(currentView) { mutableStateOf(currentView) }
+    val targetIndex = resolveDestinationIndex(optimisticSelectedView)
+    val indicatorIndexAnim = remember { Animatable(targetIndex.toFloat()) }
+
+    LaunchedEffect(targetIndex) {
+        indicatorIndexAnim.animateTo(
+            targetValue = targetIndex.toFloat(),
+            animationSpec = spring(dampingRatio = 0.84f, stiffness = 680f)
+        )
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
-            .glassMorphic(
-                backgroundColor = navBarBg,
-                borderColor = Color.Unspecified,
-                shape = RoundedCornerShape(26.dp),
-                borderWidth = 0.dp
-            )
+            .background(navBarBg)
+            .navigationBarsPadding()
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+                .height(74.dp)
+                .padding(horizontal = 8.dp)
         ) {
-            items.forEach { (view, label) ->
-                val isSelected = currentView == view
+            val slotWidthDp = maxWidth / NavDestinations.size
+            val pillWidthDp = 56.dp
 
-                val tabScale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.06f else 0.94f,
-                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 520f),
-                    label = "tabScale"
-                )
-                val iconBounceY by animateFloatAsState(
-                    targetValue = if (isSelected) -2f else 0f,
-                    animationSpec = spring(dampingRatio = 0.50f, stiffness = 500f),
-                    label = "iconBounceY"
-                )
-                val pillWidthFraction by animateFloatAsState(
-                    targetValue = if (isSelected) 1f else 0.85f,
-                    animationSpec = spring(dampingRatio = 0.60f, stiffness = 480f),
-                    label = "pillWidthFraction"
-                )
-                val pillBgColor by animateColorAsState(
-                    targetValue = if (isSelected) com.yuka.musicplayer.ui.theme.m3ActivePillContainer() else Color.Transparent,
-                    animationSpec = tween(durationMillis = 220),
-                    label = "pillBgColor"
-                )
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    // Floating Tooltip Popup directly centered above the held tab item
-                    if (heldItem == view) {
-                        androidx.compose.ui.window.Popup(
-                            alignment = Alignment.TopCenter,
-                            offset = androidx.compose.ui.unit.IntOffset(0, with(LocalDensity.current) { (-44).dp.roundToPx() }),
-                            onDismissRequest = { heldItem = null }
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .glassMorphic(
-                                        backgroundColor = accent,
-                                        shape = RoundedCornerShape(50),
-                                        borderWidth = 0.dp
-                                    )
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontFamily = ModernSansFont,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    color = if (isDark) Color.Black else Color.White
-                                )
-                            }
-                        }
+            // Single shared GPU-translated active indicator pill (0 recompositions per frame)
+            Box(
+                modifier = Modifier
+                    .padding(top = 11.dp)
+                    .width(pillWidthDp)
+                    .height(30.dp)
+                    .graphicsLayer {
+                        val slotPx = slotWidthDp.toPx()
+                        val pillPx = pillWidthDp.toPx()
+                        translationX = (indicatorIndexAnim.value * slotPx) + ((slotPx - pillPx) * 0.5f)
                     }
-                    TactileBox(
-                        onClick = {
-                            heldItem = null
-                            onNavClick(view)
-                        },
-                        onLongClick = {
-                            heldItem = view
-                        },
-                        pressedScale = 0.92f,
+                    .background(accent.copy(alpha = 0.20f), ActivePillShape)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(74.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                NavDestinations.forEach { (view, label) ->
+                    val isSelected = optimisticSelectedView == view
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val isPressed by interactionSource.collectIsPressedAsState()
+
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
+                            .weight(1f)
+                            .graphicsLayer {
+                                val s = if (isPressed) 0.92f else 1f
+                                scaleX = s
+                                scaleY = s
+                            }
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = null
+                            ) {
+                                if (optimisticSelectedView != view) {
+                                    optimisticSelectedView = view
+                                }
+                                onNavClick(view)
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(vertical = 4.dp)
+                            modifier = Modifier.padding(vertical = 6.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(60.dp)
-                                    .height(30.dp)
-                                    .graphicsLayer {
-                                        scaleX = tabScale * pillWidthFraction
-                                        scaleY = tabScale
-                                    }
-                                    .clip(RoundedCornerShape(50))
-                                    .background(pillBgColor),
+                                    .width(pillWidthDp)
+                                    .height(30.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                val iconColor = if (isSelected) accent else m3OnSurfaceVariant()
-                                Box(modifier = Modifier.graphicsLayer { translationY = iconBounceY }) {
-                                    when (view) {
-                                        ViewState.LIBRARY -> GlyphLibrary(color = iconColor, modifier = Modifier.size(20.dp))
-                                        ViewState.PLAYLIST -> GlyphPlaylists(color = iconColor, modifier = Modifier.size(20.dp))
-                                        else -> GlyphNowPlaying(color = iconColor, modifier = Modifier.size(20.dp))
-                                    }
+                                val iconColor = if (isSelected) accent else inactiveColor
+                                when (view) {
+                                    ViewState.HOME -> GlyphHome(color = iconColor, modifier = Modifier.size(21.dp), filled = isSelected)
+                                    ViewState.LIBRARY -> GlyphLibrary(color = iconColor, modifier = Modifier.size(21.dp), filled = isSelected)
+                                    ViewState.FOLDERS -> GlyphFolder(color = iconColor, modifier = Modifier.size(21.dp), filled = isSelected)
+                                    ViewState.PLAYLIST -> GlyphPlaylists(color = iconColor, modifier = Modifier.size(21.dp))
+                                    else -> GlyphNowPlaying(color = iconColor, modifier = Modifier.size(21.dp))
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(3.dp))
-
-                            Text(
-                                text = label,
-                                color = if (isSelected) accent else m3OnSurfaceVariant(),
-                                fontSize = 11.sp,
-                                fontFamily = ModernSansFont,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1
-                            )
+                            Box(
+                                modifier = Modifier.height(18.dp),
+                                contentAlignment = Alignment.BottomCenter
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (isSelected) accent else inactiveColor.copy(alpha = 0.72f),
+                                    fontSize = 11.5.sp,
+                                    fontFamily = OtoBodyFont,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }

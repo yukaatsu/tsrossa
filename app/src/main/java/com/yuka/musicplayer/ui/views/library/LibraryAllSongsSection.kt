@@ -1,9 +1,13 @@
 package com.yuka.musicplayer.ui.views
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -13,8 +17,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,20 +32,29 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.model.ScannedMusicItem
 import com.yuka.musicplayer.model.SortField
 import com.yuka.musicplayer.model.SortOrder
+import com.yuka.musicplayer.player.PrecomputedFlatLibrary
 import com.yuka.musicplayer.ui.components.*
+import com.yuka.musicplayer.ui.theme.GroupedCardPosition
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.glassMorphic
+import com.yuka.musicplayer.ui.theme.OtoMotion
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
 import com.yuka.musicplayer.ui.theme.m3SubtleFill
+import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+
+private val ControlPillShape = RoundedCornerShape(20.dp)
+private val SelectedRowBottomGapModifier = Modifier.padding(bottom = 2.dp)
 
 @Composable
 internal fun LibraryAllSongsSection(
@@ -76,6 +93,8 @@ internal fun LibraryAllSongsSection(
     onToggleTrackSelection: (String) -> Unit,
     onTrackSelected: (ScannedMusicItem) -> Unit,
     onTrackLongPressed: (File) -> Unit,
+    precomputedFlatLibrary: PrecomputedFlatLibrary? = null,
+    bottomContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -83,9 +102,11 @@ internal fun LibraryAllSongsSection(
     val coroutineScope = rememberCoroutineScope()
 
     Column(modifier = modifier.fillMaxSize()) {
-        // 2. Sub-Header: Sort Button + Shuffle Button + Track Counter + Filter Toggle
+        // Oto Music ea.xml style Control Bar: Sort Pill + Shuffle Pill | Song Count + Filter Toggle
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -93,19 +114,19 @@ internal fun LibraryAllSongsSection(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Sort Modal Trigger Button
+                // Sort Trigger Pill (40.dp)
                 TactileBox(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onOpenSortModal()
                     },
-                    pressedScale = 0.92f,
+                    pressedScale = 0.94f,
                     modifier = Modifier
-                        .glassMorphic(
-                            backgroundColor = m3SubtleFill(alpha = 0.08f),
-                            shape = RoundedCornerShape(50)
-                        )
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .height(40.dp)
+                        .clip(ControlPillShape)
+                        .background(m3SurfaceContainerLow())
+                        .border(1.dp, m3SubtleFill(alpha = 0.14f), ControlPillShape)
+                        .padding(horizontal = 14.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         GlyphSort(color = accent, modifier = Modifier.size(14.dp))
@@ -114,39 +135,40 @@ internal fun LibraryAllSongsSection(
                         Text(
                             text = "${sortField.displayName} $orderSymbol",
                             color = m3OnSurface(),
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             fontFamily = ModernSansFont,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         GlyphChevronDown(
-                            color = accent,
+                            color = m3OnSurfaceVariant(),
                             modifier = Modifier.size(14.dp)
                         )
                     }
                 }
 
-                // Shuffle Button
+                // Tonal Shuffle All Pill (40.dp)
                 TactileBox(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onShufflePlay()
                     },
-                    pressedScale = 0.92f,
+                    pressedScale = 0.94f,
                     modifier = Modifier
-                        .glassMorphic(
-                            backgroundColor = accent.copy(alpha = 0.15f),
-                            shape = RoundedCornerShape(50)
-                        )
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .height(40.dp)
+                        .clip(ControlPillShape)
+                        .background(accent.copy(alpha = 0.14f))
+                        .padding(horizontal = 14.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        GlyphShuffle(color = accent, modifier = Modifier.size(13.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
+                        GlyphShuffle(color = accent, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Shuffle",
                             color = accent,
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             fontFamily = ModernSansFont,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -154,10 +176,10 @@ internal fun LibraryAllSongsSection(
                 }
             }
 
-            // Right side: Track counter + Filter Toggle Button
+            // Right side: Song count + Filter Chips toggle icon pill
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (isScanning) {
                     CircularProgressIndicator(
@@ -165,42 +187,43 @@ internal fun LibraryAllSongsSection(
                         strokeWidth = 1.5.dp,
                         color = accent
                     )
-                    Spacer(modifier = Modifier.width(2.dp))
                 }
                 Text(
-                    text = "${filteredItems.size} ${if (filteredItems.size == 1) "track" else "tracks"}",
+                    text = "${filteredItems.size} ${if (filteredItems.size == 1) "song" else "songs"}",
                     color = m3OnSurfaceVariant(),
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
                     fontFamily = ModernSansFont
                 )
 
-                // Category Filter Chips Toggle Button
                 val hasActiveFilters = filterArtist != null || filterGenre != null || filterAlbum != null || filterYear != null || filterFormat != null
                 TactileBox(
                     onClick = onToggleFilterChips,
-                    pressedScale = 0.88f,
+                    pressedScale = 0.90f,
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(
-                            if (hasActiveFilters) accent.copy(alpha = 0.22f)
-                            else if (showFilterChips) m3SubtleFill(0.12f)
-                            else Color.Transparent
+                            when {
+                                hasActiveFilters -> accent.copy(alpha = 0.18f)
+                                showFilterChips -> m3SurfaceContainerLow()
+                                else -> Color.Transparent
+                            }
                         )
                 ) {
                     GlyphFilter(
-                        color = if (hasActiveFilters) accent else m3OnSurfaceVariant(),
-                        modifier = Modifier.size(14.dp)
+                        color = if (hasActiveFilters || showFilterChips) accent else m3OnSurfaceVariant(),
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
         }
 
-        // 3. Category Filter Chips Row
+        // Category Filter Chips Row
         AnimatedVisibility(
             visible = showFilterChips,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = fadeIn(tween(OtoMotion.MicroEnterMs, easing = OtoMotion.StandardEmphasized)),
+            exit = fadeOut(tween(OtoMotion.MicroExitMs, easing = OtoMotion.EmphasizedAccelerate))
         ) {
             Column {
                 Spacer(modifier = Modifier.height(6.dp))
@@ -222,7 +245,7 @@ internal fun LibraryAllSongsSection(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // 4. Track List with Fast Scroller
+        // Track List with Fast Scroller
         if (!isMusicDirectoryConfigured) {
             Box(
                 modifier = Modifier
@@ -241,13 +264,13 @@ internal fun LibraryAllSongsSection(
                             .background(accent.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        GlyphFolderOpen(color = accent, modifier = Modifier.size(40.dp))
+                        GlyphFolderOpen(color = accent, modifier = Modifier.size(38.dp))
                     }
                     Spacer(modifier = Modifier.height(18.dp))
                     Text(
                         text = "Set Your Music Directory",
                         color = m3OnSurface(),
-                        fontSize = 17.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = ModernSansFont,
                         textAlign = TextAlign.Center
@@ -262,30 +285,17 @@ internal fun LibraryAllSongsSection(
                         lineHeight = 18.sp
                     )
                     Spacer(modifier = Modifier.height(20.dp))
-                    TactileBox(
+                    OtoTonalButton(
+                        text = "Select Music Directory",
                         onClick = onChangeDirectory,
-                        pressedScale = 0.94f,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .glassMorphic(
-                                backgroundColor = accent.copy(alpha = 0.22f),
-                                borderColor = accent.copy(alpha = 0.45f),
-                                shape = RoundedCornerShape(50)
-                            )
-                            .padding(horizontal = 20.dp, vertical = 12.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            GlyphFolder(color = accent, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Select Music Directory",
-                                color = accent,
-                                fontSize = 13.5.sp,
-                                fontFamily = ModernSansFont,
-                                fontWeight = FontWeight.Bold
+                        filled = true,
+                        leadingIcon = {
+                            GlyphFolder(
+                                color = com.yuka.musicplayer.ui.theme.resolveOnAccentColor(accent),
+                                modifier = Modifier.size(18.dp)
                             )
                         }
-                    }
+                    )
                 }
             }
         } else if (filteredItems.isEmpty()) {
@@ -339,14 +349,14 @@ internal fun LibraryAllSongsSection(
                     }
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(horizontal = 28.dp)
+                        modifier = Modifier.padding(horizontal = 24.dp)
                     ) {
                         GlyphFolder(color = m3OnSurfaceVariant().copy(alpha = 0.40f), modifier = Modifier.size(48.dp))
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = "No music files found",
                             color = m3OnSurface(),
-                            fontSize = 16.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = ModernSansFont
                         )
@@ -354,7 +364,7 @@ internal fun LibraryAllSongsSection(
                         Text(
                             text = "Active Folder: ${musicRootDirectory.absolutePath}",
                             color = m3OnSurfaceVariant(),
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             fontFamily = ModernSansFont,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
@@ -362,39 +372,41 @@ internal fun LibraryAllSongsSection(
                         )
 
                         if (blockingNomedia.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFFFF9100).copy(alpha = 0.14f))
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OtoGroupedCard(
+                                position = GroupedCardPosition.SINGLE,
+                                containerColor = Color(0xFFFF9100).copy(alpha = 0.14f)
                             ) {
                                 Text(
-                                    text = "⚠️ .nomedia detected in ancestor folder:\n${File(blockingNomedia.first()).parentFile?.name ?: "parent"}",
+                                    text = ".nomedia detected in ancestor folder:\n${File(blockingNomedia.first()).parentFile?.name ?: "parent"}",
                                     color = Color(0xFFFF9100),
-                                    fontSize = 11.sp,
+                                    fontSize = 11.5.sp,
                                     fontFamily = ModernSansFont,
-                                    textAlign = TextAlign.Center
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
                                 )
                             }
                         }
 
                         if (isAndroid11Plus && !isAllFilesAccessGranted) {
                             Spacer(modifier = Modifier.height(14.dp))
-                            TactileBox(
-                                onClick = onRequestAllFilesAccess,
-                                pressedScale = 0.94f,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(accent.copy(alpha = 0.16f))
-                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                            OtoGroupedCard(
+                                position = GroupedCardPosition.SINGLE,
+                                containerColor = accent.copy(alpha = 0.14f),
+                                onClick = onRequestAllFilesAccess
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                                ) {
                                     Text(
                                         text = "Enable All Files Access",
                                         color = accent,
-                                        fontSize = 13.sp,
+                                        fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = ModernSansFont
                                     )
@@ -402,7 +414,7 @@ internal fun LibraryAllSongsSection(
                                     Text(
                                         text = "Samsung One UI / Android 11 hides FLAC files under subfolders until All Files Access is granted.",
                                         color = m3OnSurfaceVariant(),
-                                        fontSize = 10.5.sp,
+                                        fontSize = 11.sp,
                                         fontFamily = ModernSansFont,
                                         textAlign = TextAlign.Center
                                     )
@@ -415,102 +427,168 @@ internal fun LibraryAllSongsSection(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            TactileBox(
+                            OtoTonalButton(
+                                text = "Rescan",
                                 onClick = onRefresh,
-                                pressedScale = 0.94f,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(m3SubtleFill(0.12f))
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = "Rescan Library",
-                                    color = m3OnSurface(),
-                                    fontSize = 12.sp,
-                                    fontFamily = ModernSansFont,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            TactileBox(
+                                height = 42.dp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OtoTonalButton(
+                                text = "Change Folder",
                                 onClick = onChangeDirectory,
-                                pressedScale = 0.94f,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(accent.copy(alpha = 0.20f))
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = "Change Folder",
-                                    color = accent,
-                                    fontSize = 12.sp,
-                                    fontFamily = ModernSansFont,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                                filled = true,
+                                height = 42.dp,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
             }
         } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                LazyColumn(
-                    state = lazyListState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 168.dp, end = 12.dp)
-                ) {
-                    items(
-                        items = filteredItems,
-                        key = { it.filePath },
-                        contentType = { "library_track_row" }
-                    ) { item ->
-                        val path = item.filePath
-                        val isPlaying = path == currentPlayingPath
-                        val isSelected = selectedFilePaths.contains(path)
-                        val inPlaylist = playlistSet.contains(path)
+            val rowPalette = rememberLibraryTrackRowPalette()
+            val scrollStateFlow = rememberListScrollStateFlow(lazyListState)
+            val currentOnToggleSelection by rememberUpdatedState(onToggleTrackSelection)
+            val currentOnTrackSelected by rememberUpdatedState(onTrackSelected)
+            val currentOnTrackLongPressed by rememberUpdatedState(onTrackLongPressed)
 
-                        LibraryTrackRow(
-                            item = item,
-                            isPlaying = isPlaying,
-                            isSelected = isSelected,
-                            isSelectionMode = isSelectionMode,
-                            inPlaylist = inPlaylist,
-                            onClick = {
-                                if (isSelectionMode) {
-                                    onToggleTrackSelection(path)
-                                } else {
-                                    onTrackSelected(item)
-                                }
-                            },
-                            onLongClick = {
-                                if (isSelectionMode) {
-                                    onToggleTrackSelection(path)
-                                } else {
-                                    onTrackLongPressed(item.file)
-                                }
-                            },
-                            onMenuClick = {
-                                onTrackLongPressed(item.file)
-                            }
-                        )
+            val precomputedMatch = remember(precomputedFlatLibrary, filteredItems, sortField, searchQuery) {
+                if (searchQuery.isEmpty() &&
+                    precomputedFlatLibrary != null &&
+                    precomputedFlatLibrary.sourceItems === filteredItems &&
+                    precomputedFlatLibrary.sortField == sortField
+                ) {
+                    precomputedFlatLibrary.entries
+                } else {
+                    null
+                }
+            }
+            val retainedEntriesHolder = remember { arrayOf<List<LibrarySongListEntry>>(emptyList()) }
+            val flatEntries by produceState(
+                initialValue = precomputedMatch ?: if (filteredItems.size <= 200) {
+                    LibrarySortPresentation.buildFlatLibraryEntries(filteredItems, sortField)
+                } else {
+                    retainedEntriesHolder[0]
+                },
+                filteredItems,
+                sortField,
+                precomputedMatch
+            ) {
+                val next = precomputedMatch ?: if (filteredItems.size <= 200) {
+                    LibrarySortPresentation.buildFlatLibraryEntries(filteredItems, sortField)
+                } else {
+                    withContext(Dispatchers.Default) {
+                        LibrarySortPresentation.buildFlatLibraryEntries(filteredItems, sortField)
                     }
                 }
+                retainedEntriesHolder[0] = next
+                value = next
+            }
 
-                // Fast Scroller
-                LibraryFastScroller(
-                    lazyListState = lazyListState,
-                    itemCount = filteredItems.size,
-                    letterProvider = letterProvider,
-                    onScrollToIndex = { targetIndex ->
-                        coroutineScope.launch {
-                            lazyListState.scrollToItem(targetIndex)
+            val flatLetterProvider: (Int) -> String = remember(flatEntries, filteredItems, letterProvider) {
+                { flatIndex ->
+                    when (val entry = flatEntries.getOrNull(flatIndex)) {
+                        is LibrarySongListEntry.GroupHeader -> entry.fastScrollLabel
+                        is LibrarySongListEntry.TrackEntry -> letterProvider(entry.sourceIndex)
+                        null -> "#"
+                    }
+                }
+            }
+
+            CompositionLocalProvider(LocalListScrollStateFlow provides scrollStateFlow) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    LazyColumn(
+                        state = lazyListState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = bottomContentPadding + 16.dp, end = 12.dp)
+                    ) {
+                        items(
+                            items = flatEntries,
+                            key = { it.stableKey },
+                            contentType = { entry ->
+                                if (entry is LibrarySongListEntry.GroupHeader) "group_header" else "library_track_row"
+                            }
+                        ) { entry ->
+                            when (entry) {
+                                is LibrarySongListEntry.GroupHeader -> {
+                                    OtoSectionEyebrow(
+                                        text = entry.label,
+                                        modifier = Modifier.padding(
+                                            start = 6.dp,
+                                            end = 6.dp,
+                                            top = if (entry === flatEntries.firstOrNull()) 2.dp else 10.dp,
+                                            bottom = 4.dp
+                                        )
+                                    )
+                                }
+                                is LibrarySongListEntry.TrackEntry -> {
+                                    val item = entry.item
+                                    val path = item.filePath
+                                    val index = entry.sourceIndex
+                                    val isPlaying = path == currentPlayingPath
+                                    val isSelected = selectedFilePaths.contains(path)
+                                    val prevSelected = isSelectionMode && index > 0 && selectedFilePaths.contains(filteredItems[index - 1].filePath)
+                                    val nextSelected = isSelectionMode && index < filteredItems.lastIndex && selectedFilePaths.contains(filteredItems[index + 1].filePath)
+                                    val inPlaylist = playlistSet.contains(path)
+                                    val rowClick = remember(path, isSelectionMode) {
+                                        {
+                                            if (isSelectionMode) {
+                                                currentOnToggleSelection(path)
+                                            } else {
+                                                currentOnTrackSelected(item)
+                                            }
+                                        }
+                                    }
+                                    val rowLongClick = remember(path, isSelectionMode) {
+                                        {
+                                            if (isSelectionMode) {
+                                                currentOnToggleSelection(path)
+                                            } else {
+                                                currentOnTrackLongPressed(item.file)
+                                            }
+                                        }
+                                    }
+                                    val rowMenuClick = remember(path) {
+                                        { currentOnTrackLongPressed(item.file) }
+                                    }
+
+                                    LibraryTrackRow(
+                                        item = item,
+                                        isPlaying = isPlaying,
+                                        isSelected = isSelected,
+                                        isSelectionMode = isSelectionMode,
+                                        inPlaylist = inPlaylist,
+                                        palette = rowPalette,
+                                        selectionRole = resolveContiguousSelectionRole(isSelected, prevSelected, nextSelected),
+                                        subtitleOverride = entry.subtitle,
+                                        modifier = if (isSelected && nextSelected) SelectedRowBottomGapModifier else Modifier,
+                                        onClick = rowClick,
+                                        onLongClick = rowLongClick,
+                                        onMenuClick = rowMenuClick
+                                    )
+                                }
+                            }
                         }
-                    },
-                    modifier = Modifier.align(Alignment.CenterEnd)
-                )
+                    }
+
+                    // Fast Scroller
+                    LibraryFastScroller(
+                        lazyListState = lazyListState,
+                        itemCount = flatEntries.size,
+                        letterProvider = flatLetterProvider,
+                        onScrollToIndex = { targetIndex ->
+                            coroutineScope.launch {
+                                lazyListState.scrollToItem(targetIndex)
+                            }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(bottom = bottomContentPadding + 8.dp)
+                    )
+                }
             }
         }
     }

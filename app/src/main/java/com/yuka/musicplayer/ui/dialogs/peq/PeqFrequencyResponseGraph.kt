@@ -8,9 +8,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -48,7 +48,7 @@ internal fun PeqFrequencyResponseGraph(
     )
 
     val samplePoints = remember {
-        val numPoints = 96
+        val numPoints = 256
         val logMin = log10(20.0)
         val logMax = log10(20000.0)
         FloatArray(numPoints) { i ->
@@ -109,6 +109,7 @@ internal fun PeqFrequencyResponseGraph(
         }
 
         // Horizontal dB grid lines (+12, +6, 0, -6, -12 dB) — Light/Dark adaptive
+        val zeroDashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
         val gridDbs = floatArrayOf(12f, 6f, 0f, -6f, -12f)
         for (gDb in gridDbs) {
             val y = dbToY(gDb)
@@ -117,7 +118,8 @@ internal fun PeqFrequencyResponseGraph(
                 color = if (isZero) zeroGridColor else minorGridColor,
                 start = Offset(0f, y),
                 end = Offset(w, y),
-                strokeWidth = if (isZero) 1.2f else 0.8f
+                strokeWidth = if (isZero) 1.4f else 0.8f,
+                pathEffect = if (isZero) zeroDashEffect else null
             )
         }
 
@@ -154,17 +156,10 @@ internal fun PeqFrequencyResponseGraph(
         fillPath.lineTo(lastX, dbToY(0f))
         fillPath.close()
 
-        // Gradient fill under curve
+        // Crisp 0x52 (~32% alpha) translucent fill under curve
         drawPath(
             path = fillPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    curveColor.copy(alpha = if (isEnabled) 0.26f else 0.08f),
-                    curveColor.copy(alpha = 0.01f)
-                ),
-                startY = 0f,
-                endY = h
-            ),
+            color = curveColor.copy(alpha = if (isEnabled) 0x52 / 255f else 0.08f),
             style = Fill
         )
 

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -29,8 +30,8 @@ import com.yuka.musicplayer.ui.components.TactileBox
 import com.yuka.musicplayer.ui.theme.ModernSansFont
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
-import com.yuka.musicplayer.ui.theme.m3SurfaceContainer
 import com.yuka.musicplayer.ui.theme.m3SurfaceContainerHigh
+import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
 import com.yuka.musicplayer.util.TrackAlbumThumbnail
 import java.io.File
 
@@ -47,15 +48,16 @@ internal fun QueueTrackRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = if (isPriority) 3.dp else 2.5.dp)
-            .clip(RoundedCornerShape(if (isPriority) 14.dp else 12.dp))
-            .background(if (isPriority) m3SurfaceContainer() else m3SurfaceContainer().copy(alpha = 0.65f))
+            .defaultMinSize(minHeight = if (isPriority) 64.dp else 60.dp)
+            .padding(vertical = 2.dp)
+            .clip(RoundedCornerShape(if (isPriority) 16.dp else 14.dp))
+            .background(if (isPriority) m3SurfaceContainerLow() else m3SurfaceContainerLow().copy(alpha = 0.65f))
             .clickable { onSelectTrack(file) }
-            .padding(horizontal = 10.dp, vertical = if (isPriority) 8.dp else 7.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val thumbSize = if (isPriority) 44.dp else 40.dp
-        val cornerRad = if (isPriority) 10.dp else 8.dp
+        val thumbSize = if (isPriority) 46.dp else 42.dp
+        val cornerRad = 12.dp
 
         TrackAlbumThumbnail(
             filePath = file.absolutePath,

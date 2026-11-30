@@ -80,6 +80,10 @@ class PlaylistStorageHelperTest {
         assertNotNull(afterRemove)
         assertEquals(emptyList<String>(), afterRemove?.firstOrNull { it.id == p1.id }?.trackPaths)
         assertEquals(listOf("/sdcard/focus1.flac"), afterRemove?.firstOrNull { it.id == p2.id }?.trackPaths)
+
+        // Swapped arguments (trackPath as playlistId) must safely return null without mutating p2
+        val swappedMiss = PlaylistStorageHelper.removeTrackFromPlaylist(filesDir, "/sdcard/focus1.flac", p2.id)
+        assertNull(swappedMiss)
     }
 
     @Test

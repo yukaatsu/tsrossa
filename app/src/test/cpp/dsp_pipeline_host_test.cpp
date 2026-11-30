@@ -789,6 +789,68 @@ void test_peq_and_comp_effective_flags_honor_true_bypass_semantics() {
     std::cout << "[PASS] test_peq_and_comp_effective_flags_honor_true_bypass_semantics\n";
 }
 
+void test_audiophile_tpdf_dither_half_lsb_and_nyquist_decramping() {
+    DspPipeline pipeline;
+    pipeline.resetRuntimeState(44100U);
+    ParametricEqState peqState;
+    DynamicsCompressorState compState;
+    PeqCoeffBank peqBank = peqState.snapshotActiveBank();
+    CompressorCoeffBank compBank = compState.snapshotActiveBank();
+
+    // 1. Verify silence gate outputs exact zeros after kSilenceGateFrames even with attenuation active
+    const size_t zeroFrames = 128;
+    std::vector<int32_t> zeros(zeroFrames * kCh, 0);
+    std::vector<uint8_t> dst16(zeroFrames * kCh * 2, 0x5A);
+    DspProcessParams params{};
+    params.src = zeros.data();
+    params.dstBytes = dst16.data();
+    params.frames = zeroFrames;
+    params.channels = kCh;
+    params.sampleRate = 44100U;
+    params.subframeSize = 2;
+    params.bitResolution = 16;
+    params.sourceBitDepth = 16;
+    params.currentVolume = 0.5;
+    params.targetVolume = 0.5;
+    params.peqEnabled = false;
+    params.compEnabled = false;
+    params.forceStateReset = true;
+
+    DspProcessResult res{};
+    pipeline.processBlock(params, peqBank, peqState.filterStates, compBank, res);
+    for (size_t f = 64; f < zeroFrames; ++f) {
+        assert(dst16[f * 4 + 0] == 0);
+        assert(dst16[f * 4 + 1] == 0);
+        assert(dst16[f * 4 + 2] == 0);
+        assert(dst16[f * 4 + 3] == 0);
+    }
+
+    // 2. Verify 0.5 LSB TPDF dither peak excursion around zero PCM value on active quiet block (16-bit)
+    std::vector<int32_t> quiet(zeroFrames * kCh, 0);
+    quiet[0] = 65536; // wakes silence gate (< 64 frames hold)
+    quiet[1] = 65536;
+    params.src = quiet.data();
+    params.forceStateReset = true;
+    pipeline.processBlock(params, peqBank, peqState.filterStates, compBank, res);
+    int maxAbs16 = 0;
+    for (size_t s = 2; s < 32 * kCh; ++s) {
+        int16_t sample = static_cast<int16_t>(dst16[s * 2] | (dst16[s * 2 + 1] << 8));
+        if (std::abs(sample) > maxAbs16) maxAbs16 = std::abs(sample);
+    }
+    assert(maxAbs16 <= 1); // 0.5 LSB TPDF around 0 rounds to {-1, 0, +1}
+
+    // 3. Verify Nyquist decramping reduces peaking filter alpha at 12 kHz @ 44.1 kHz
+    BiquadCoeffs decramped{};
+    ParametricEqEngine::computeBiquad(PEQ_FILTER_PEAKING, 12000.0, 4.0, 1.41, 44100.0, decramped);
+    const double w0 = 2.0 * kPi * (12000.0 / 44100.0);
+    const double rawAlpha = std::sin(w0) / (2.0 * 1.41);
+    const double aVal = std::pow(10.0, 4.0 / 40.0);
+    const double rawB0 = (1.0 + rawAlpha * aVal) / (1.0 + rawAlpha / aVal);
+    assert(decramped.b0 > 1.0 && decramped.b0 < rawB0);
+
+    std::cout << "[PASS] test_audiophile_tpdf_dither_half_lsb_and_nyquist_decramping\n";
+}
+
 } // namespace
 
 int main() {
@@ -802,6 +864,7 @@ int main() {
     test_bit_perfect_direct_pass_preserved_at_96khz_24bit();
     test_limiter_gain_reduction_db_reported_accurately_and_zero_below_ceiling();
     test_peq_and_comp_effective_flags_honor_true_bypass_semantics();
-    std::cout << "ALL_CPP_HOST_TESTS_PASSED (10/10)\n";
+    test_audiophile_tpdf_dither_half_lsb_and_nyquist_decramping();
+    std::cout << "ALL_CPP_HOST_TESTS_PASSED (11/11)\n";
     return 0;
 }

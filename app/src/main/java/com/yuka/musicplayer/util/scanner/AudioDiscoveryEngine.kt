@@ -524,41 +524,6 @@ object AudioDiscoveryEngine {
         return file.extension.lowercase() in SUPPORTED_EXTENSIONS
     }
 
-    fun buildFolderPlaylists(rootDir: File, scannedItems: List<ScannedMusicItem>): List<Playlist> {
-        val rootPath = rootDir.absolutePath
-        val grouped = LinkedHashMap<String, MutableList<String>>()
-        val folderNames = LinkedHashMap<String, String>()
-
-        for (item in scannedItems) {
-            if (!item.isSupported) continue
-            val parentFile = item.file.parentFile ?: continue
-            val parentPath = parentFile.absolutePath
-            if (parentPath == rootPath) continue
-            val list = grouped.getOrPut(parentPath) { ArrayList() }
-            list.add(item.file.absolutePath)
-            if (parentPath !in folderNames) {
-                val rel = if (parentPath.startsWith(rootPath)) {
-                    parentPath.removePrefix(rootPath).trimStart('/', '\\')
-                } else {
-                    parentFile.name
-                }
-                folderNames[parentPath] = rel.ifEmpty { parentFile.name }
-            }
-        }
-
-        return grouped.entries.map { (folderPath, trackPaths) ->
-            Playlist(
-                id = "folder:$folderPath",
-                name = folderNames[folderPath] ?: folderPath.substringAfterLast('/'),
-                trackPaths = trackPaths,
-                createdAt = 0L,
-                isPinned = false,
-                isFolderPlaylist = true,
-                folderPath = folderPath
-            )
-        }.sortedBy { it.name.lowercase() }
-    }
-
     fun computeDirectoryStructureFingerprint(rootDir: File): Long {
         if (!rootDir.exists() || !rootDir.isDirectory) return 0L
         var hash = 1125899906842597L

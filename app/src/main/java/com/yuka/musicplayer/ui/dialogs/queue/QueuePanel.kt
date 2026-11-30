@@ -1,11 +1,17 @@
 package com.yuka.musicplayer.ui.dialogs
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -26,23 +32,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.model.ScannedMusicItem
 import com.yuka.musicplayer.model.TrackInfo
-import com.yuka.musicplayer.ui.components.CyberBottomSheet
 import com.yuka.musicplayer.ui.components.GlyphClose
 import com.yuka.musicplayer.ui.components.GlyphMusicNote
 import com.yuka.musicplayer.ui.components.GlyphNowPlaying
 import com.yuka.musicplayer.ui.components.GlyphQueue
 import com.yuka.musicplayer.ui.components.GlyphSearch
-import com.yuka.musicplayer.ui.components.ModalCloseButton
+import com.yuka.musicplayer.ui.components.OtoGroupedCard
+import com.yuka.musicplayer.ui.components.OtoSectionEyebrow
 import com.yuka.musicplayer.ui.components.TactileBox
+import com.yuka.musicplayer.ui.theme.GroupedCardPosition
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
+import com.yuka.musicplayer.ui.theme.OtoDisplayFont
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
-import com.yuka.musicplayer.ui.theme.m3SurfaceContainer
-import com.yuka.musicplayer.ui.theme.m3SurfaceContainerHigh
+import com.yuka.musicplayer.ui.theme.m3SubtleFill
+import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
+import com.yuka.musicplayer.ui.theme.resolveOnAccentColor
 import com.yuka.musicplayer.util.FuzzySearchHelper
-import com.yuka.musicplayer.util.TrackAlbumThumbnail
 import com.yuka.musicplayer.util.TrackTitleParser
+import kotlinx.coroutines.launch
 import java.io.File
 
 @Composable
@@ -53,17 +62,28 @@ fun QueuePanel(
     onRemoveFromQueue: (Int) -> Unit,
     onClearQueue: () -> Unit,
     onSelectTrack: (File) -> Unit,
-    onClose: () -> Unit,
     scannedItemsMap: Map<String, ScannedMusicItem> = emptyMap()
 ) {
     val accent = LocalAccentColor.current
+    val onAccent = resolveOnAccentColor(accent)
     var queueSearchQuery by remember { mutableStateOf("") }
+    val queueListState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    val showJumpToCurrent by remember {
+        derivedStateOf { queueListState.firstVisibleItemIndex > 2 }
+    }
+
+    LaunchedEffect(queueSearchQuery) {
+        if (queueListState.firstVisibleItemIndex > 0 || queueListState.firstVisibleItemScrollOffset > 0) {
+            queueListState.scrollToItem(0)
+        }
+    }
 
     fun getTrackMetadata(file: File): Pair<String, String> {
         val scanned = scannedItemsMap[file.absolutePath]
         if (scanned != null) {
-            val t = scanned.title.trim().ifEmpty { file.nameWithoutExtension }
-            val a = scanned.artist.trim().ifEmpty { "Unknown Artist" }
+            val t = scanned.displayTitle.ifBlank { scanned.title }.trim().ifEmpty { file.nameWithoutExtension }
+            val a = scanned.displayArtist.ifBlank { scanned.artist }.trim().ifEmpty { "Unknown Artist" }
             return t to a
         }
         val (parsedTitle, parsedArtist) = TrackTitleParser.parse(file.nameWithoutExtension.ifEmpty { file.name })
@@ -72,165 +92,173 @@ fun QueuePanel(
         return finalTitle to finalArtist
     }
 
-    val filteredPriorityQueue = remember(priorityQueue, queueSearchQuery, scannedItemsMap) {
-        if (queueSearchQuery.isBlank()) {
-            priorityQueue.mapIndexed { idx, file -> idx to file }
-        } else {
-            priorityQueue.mapIndexedNotNull { idx, file ->
+    fun rankQueueFiles(
+        files: List<File>,
+        prepared: FuzzySearchHelper.PreparedQuery
+    ): List<Pair<Int, File>> {
+        val indexed = files.mapIndexed { idx, file -> idx to file }
+        if (prepared.isBlank) return indexed
+        return FuzzySearchHelper.rankByResult(indexed) { (_, file) ->
+            val scanned = scannedItemsMap[file.absolutePath]
+            if (scanned != null) {
+                FuzzySearchHelper.scoreTrack(scanned, prepared)
+            } else {
                 val (title, artist) = getTrackMetadata(file)
-                if (FuzzySearchHelper.matchesAny(queueSearchQuery, title, artist, file.name, file.nameWithoutExtension)) {
-                    idx to file
-                } else {
-                    null
-                }
+                val cleanArtist = if (artist == "Unknown Artist") "" else artist
+                FuzzySearchHelper.scoreTrackFallback(
+                    title = title,
+                    artist = cleanArtist,
+                    fileNameWithoutExtension = file.nameWithoutExtension,
+                    query = prepared
+                )
             }
         }
     }
 
-    val filteredUpcomingTracks = remember(upcomingTracks, queueSearchQuery, scannedItemsMap) {
-        if (queueSearchQuery.isBlank()) {
-            upcomingTracks.mapIndexed { idx, file -> idx to file }
-        } else {
-            upcomingTracks.mapIndexedNotNull { idx, file ->
-                val (title, artist) = getTrackMetadata(file)
-                if (FuzzySearchHelper.matchesAny(queueSearchQuery, title, artist, file.name, file.nameWithoutExtension)) {
-                    idx to file
-                } else {
-                    null
-                }
-            }
-        }
+    val filteredPriorityQueue = remember(priorityQueue, queueSearchQuery, scannedItemsMap) {
+        rankQueueFiles(priorityQueue, FuzzySearchHelper.prepareQuery(queueSearchQuery))
     }
+
+    val filteredUpcomingTracks = remember(upcomingTracks, queueSearchQuery, scannedItemsMap) {
+        rankQueueFiles(upcomingTracks, FuzzySearchHelper.prepareQuery(queueSearchQuery))
+    }
+
+    val totalQueuedCount = priorityQueue.size + upcomingTracks.size
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
     ) {
-            // Header Bar
+        // Oto ca.xml Header Bar (70.dp generous rhythm)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    GlyphQueue(color = accent, modifier = Modifier.size(20.dp))
+                    GlyphQueue(color = accent, modifier = Modifier.size(19.dp))
+                }
+                Column {
                     Text(
-                        text = "Play Queue",
+                        text = "Up next",
+                        color = m3OnSurface(),
+                        fontFamily = OtoDisplayFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp
+                    )
+                    Text(
+                        text = "$totalQueuedCount ${if (totalQueuedCount == 1) "song" else "songs"} queued",
+                        color = m3OnSurfaceVariant(),
+                        fontFamily = ModernSansFont,
+                        fontSize = 11.5.sp
+                    )
+                }
+            }
+
+            if (priorityQueue.isNotEmpty()) {
+                TactileBox(
+                    onClick = onClearQueue,
+                    pressedScale = 0.92f,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFFFF5252).copy(alpha = 0.14f))
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = "Clear Queue",
+                        color = Color(0xFFFF5252),
+                        fontFamily = ModernSansFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.5.sp
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // M3E Search Bar Pill (48.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(m3SurfaceContainerLow())
+                .border(1.dp, m3SubtleFill(alpha = 0.14f), RoundedCornerShape(24.dp))
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GlyphSearch(
+                color = accent,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                if (queueSearchQuery.isEmpty()) {
+                    Text(
+                        text = "Search queue...",
+                        color = m3OnSurfaceVariant().copy(alpha = 0.55f),
+                        fontFamily = ModernSansFont,
+                        fontSize = 13.5.sp
+                    )
+                }
+                BasicTextField(
+                    value = queueSearchQuery,
+                    onValueChange = { queueSearchQuery = it },
+                    singleLine = true,
+                    textStyle = com.yuka.musicplayer.ui.theme.otoInputTextStyle(
                         color = m3OnSurface(),
                         fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (priorityQueue.isNotEmpty()) {
-                        TactileBox(
-                            onClick = onClearQueue,
-                            pressedScale = 0.92f,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(Color(0xFFFF5252).copy(alpha = 0.12f))
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = "Clear Queue",
-                                color = Color(0xFFFF5252),
-                                fontFamily = ModernSansFont,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.5.sp
-                            )
-                        }
-                    }
-
-                    ModalCloseButton(onClick = onClose)
-                }
-            }
-
-            // M3 Search Bar
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(m3SurfaceContainerHigh())
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                        fontSize = 13.5.sp
+                    ),
+                    cursorBrush = SolidColor(accent),
                     modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (queueSearchQuery.isNotEmpty()) {
+                TactileBox(
+                    onClick = { queueSearchQuery = "" },
+                    pressedScale = 0.85f,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
                 ) {
-                    GlyphSearch(
-                        color = m3OnSurfaceVariant().copy(alpha = 0.7f),
-                        modifier = Modifier.size(16.dp)
+                    GlyphClose(
+                        color = m3OnSurfaceVariant(),
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (queueSearchQuery.isEmpty()) {
-                            Text(
-                                text = "Search queue...",
-                                color = m3OnSurfaceVariant().copy(alpha = 0.5f),
-                                fontFamily = ModernSansFont,
-                                fontSize = 13.sp
-                            )
-                        }
-                        BasicTextField(
-                            value = queueSearchQuery,
-                            onValueChange = { queueSearchQuery = it },
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                color = m3OnSurface(),
-                                fontFamily = ModernSansFont,
-                                fontSize = 13.sp
-                            ),
-                            cursorBrush = SolidColor(accent),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    if (queueSearchQuery.isNotEmpty()) {
-                        TactileBox(
-                            onClick = { queueSearchQuery = "" },
-                            pressedScale = 0.85f,
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                        ) {
-                            GlyphClose(
-                                color = m3OnSurfaceVariant(),
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    }
                 }
             }
+        }
 
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Now Playing Card
+        if (currentTrack != null) {
+            OtoSectionEyebrow(text = "NOW PLAYING", modifier = Modifier.padding(horizontal = 4.dp))
             Spacer(modifier = Modifier.height(6.dp))
-
-            // Now Playing Card
-            if (currentTrack != null) {
-                Text(
-                    text = "Now Playing",
-                    color = accent,
-                    fontFamily = ModernSansFont,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(4.dp))
+            OtoGroupedCard(
+                position = GroupedCardPosition.SINGLE,
+                containerColor = accent.copy(alpha = 0.13f)
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(accent.copy(alpha = 0.12f))
-                        .padding(10.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val cover = currentTrack.coverArt
@@ -239,15 +267,15 @@ fun QueuePanel(
                             bitmap = cover.asImageBitmap(),
                             contentDescription = "Now Playing Cover",
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(10.dp)),
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(12.dp)),
                             contentScale = ContentScale.Crop
                         )
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(accent.copy(alpha = 0.20f)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -261,16 +289,16 @@ fun QueuePanel(
                             color = m3OnSurface(),
                             fontFamily = ModernSansFont,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp,
+                            fontSize = 14.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = currentTrack.artist,
-                            color = m3OnSurfaceVariant(),
+                            color = accent.copy(alpha = 0.85f),
                             fontFamily = ModernSansFont,
-                            fontWeight = FontWeight.Normal,
+                            fontWeight = FontWeight.Medium,
                             fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -278,31 +306,30 @@ fun QueuePanel(
                     }
                     GlyphNowPlaying(color = accent, modifier = Modifier.size(18.dp))
                 }
-                Spacer(modifier = Modifier.height(12.dp))
             }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
 
-            // Scrollable Content
+        // Scrollable Content + Floating "Current" Jump Pill
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
+                state = queueListState,
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
                 // Priority Queue Section
                 if (priorityQueue.isNotEmpty()) {
                     val pCountLabel = if (queueSearchQuery.isNotBlank() && filteredPriorityQueue.size != priorityQueue.size) {
-                        "Up Next (Queue) (${filteredPriorityQueue.size}/${priorityQueue.size})"
+                        "UP NEXT (${filteredPriorityQueue.size}/${priorityQueue.size})"
                     } else {
-                        "Up Next (Queue) (${priorityQueue.size})"
+                        "UP NEXT (${priorityQueue.size})"
                     }
                     item {
-                        Text(
-                            text = pCountLabel,
-                            color = accent,
-                            fontFamily = ModernSansFont,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        OtoSectionEyebrow(text = pCountLabel, modifier = Modifier.padding(horizontal = 4.dp))
                         Spacer(modifier = Modifier.height(6.dp))
                     }
 
@@ -312,7 +339,7 @@ fun QueuePanel(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(m3SurfaceContainer())
+                                    .background(m3SurfaceContainerLow())
                                     .padding(14.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -348,19 +375,13 @@ fun QueuePanel(
                 // Upcoming in Playlist / Folder
                 if (upcomingTracks.isNotEmpty()) {
                     val upCountLabel = if (queueSearchQuery.isNotBlank() && filteredUpcomingTracks.size != upcomingTracks.size) {
-                        "Upcoming in Playlist / Folder (${filteredUpcomingTracks.size}/${upcomingTracks.size})"
+                        "UPCOMING (${filteredUpcomingTracks.size}/${upcomingTracks.size})"
                     } else {
-                        "Upcoming in Playlist / Folder (${upcomingTracks.size})"
+                        "UPCOMING (${upcomingTracks.size})"
                     }
                     item {
-                        Text(
-                            text = upCountLabel,
-                            color = m3OnSurface(),
-                            fontFamily = ModernSansFont,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
+                        OtoSectionEyebrow(text = upCountLabel, modifier = Modifier.padding(horizontal = 4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
 
                     if (filteredUpcomingTracks.isEmpty()) {
@@ -369,7 +390,7 @@ fun QueuePanel(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(m3SurfaceContainer())
+                                    .background(m3SurfaceContainerLow())
                                     .padding(14.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -385,7 +406,7 @@ fun QueuePanel(
                         items(
                             items = filteredUpcomingTracks,
                             key = { (idx, file) -> "upcoming_${idx}_${file.absolutePath}" }
-                        ) { (idx, file) ->
+                        ) { (_, file) ->
                             val (title, artist) = getTrackMetadata(file)
                             QueueTrackRow(
                                 file = file,
@@ -400,5 +421,34 @@ fun QueuePanel(
                     }
                 }
             }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showJumpToCurrent,
+                enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                exit = fadeOut() + scaleOut(targetScale = 0.85f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 4.dp, bottom = 12.dp)
+            ) {
+                TactileBox(
+                    onClick = {
+                        coroutineScope.launch { queueListState.animateScrollToItem(0) }
+                    },
+                    pressedScale = 0.92f,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(accent)
+                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                ) {
+                    Text(
+                        text = "Current",
+                        color = onAccent,
+                        fontFamily = OtoDisplayFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
     }
 }

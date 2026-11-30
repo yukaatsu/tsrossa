@@ -15,13 +15,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.ui.components.*
 import com.yuka.musicplayer.ui.theme.*
-import com.yuka.musicplayer.util.ColorContrastHelper
 import com.yuka.musicplayer.util.DonationSupporter
 import com.yuka.musicplayer.util.SupporterRepository
 
@@ -31,7 +29,7 @@ fun DonationModalPanel(
     onClose: () -> Unit
 ) {
     val accent = LocalAccentColor.current
-    val onAccent = if (ColorContrastHelper.calculateLuminance(accent) > 0.45f) Color.Black else Color.White
+    val onAccent = resolveOnAccentColor(accent)
     var supporters by remember { mutableStateOf(SupporterRepository.DEFAULT_SUPPORTERS) }
 
     LaunchedEffect(Unit) {
@@ -48,53 +46,23 @@ fun DonationModalPanel(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp)
-    ) {
-        // Modal Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+    OtoM3ESheetChrome(
+        eyebrow = "SUPPORT PROJECT",
+        title = "Support tsrossa",
+        description = "Independent Bit-Perfect Audio Engine",
+        trailing = {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.16f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    GlyphBagiBagi(color = accent, modifier = Modifier.size(20.dp))
-                }
-                Column {
-                    Text(
-                        text = "Support tsrossa",
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        color = m3OnSurface()
-                    )
-                    Text(
-                        text = "Independent Bit-Perfect Audio Engine",
-                        fontFamily = ModernSansFont,
-                        fontSize = 12.sp,
-                        color = m3OnSurfaceVariant()
-                    )
-                }
+                GlyphBagiBagi(color = accent, modifier = Modifier.size(20.dp))
             }
-
-            ModalCloseButton(onClick = onClose)
-        }
-
-        // Scrollable Body
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
         val scrollState = rememberScrollState()
         Column(
             modifier = Modifier
@@ -102,16 +70,14 @@ fun DonationModalPanel(
                 .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Mission & Developer Appreciation Card
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(m3SurfaceContainerHigh().copy(alpha = 0.7f))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
-                    .padding(14.dp)
+            OtoGroupedCard(
+                position = GroupedCardPosition.SINGLE,
+                containerColor = m3SurfaceContainerLow()
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -135,13 +101,12 @@ fun DonationModalPanel(
                 }
             }
 
-            // 2. Priority Feature Request Callout Banner
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(OtoRadii.GroupedOuter))
                     .background(accent.copy(alpha = 0.12f))
-                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .border(1.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(OtoRadii.GroupedOuter))
                     .padding(14.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -173,10 +138,9 @@ fun DonationModalPanel(
                 }
             }
 
-            // 3. Supporter Wall
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(OtoRadii.GroupedGap)) {
                 Row(
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -190,157 +154,125 @@ fun DonationModalPanel(
                     )
                 }
 
-                supporters.forEach { supporter ->
-                    DonationSupporterCard(supporter = supporter, accentColor = accent)
+                supporters.forEachIndexed { index, supporter ->
+                    OtoGroupedCard(
+                        position = resolveGroupedPosition(index, supporters.size),
+                        containerColor = m3SurfaceContainerLow()
+                    ) {
+                        DonationSupporterCardContent(supporter = supporter, accentColor = accent)
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
         }
 
-        // Action Buttons (Sticky Footer)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp, bottom = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Primary Donation Button
-            TactileBox(
+            OtoTonalButton(
+                text = "Donate & Request Feature (Bagi-Bagi)",
                 onClick = openDonationUrl,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accent)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    GlyphBagiBagi(color = onAccent, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Donate & Request Feature (Bagi-Bagi)",
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = onAccent
-                    )
-                }
-            }
+                filled = true,
+                leadingIcon = { GlyphBagiBagi(color = onAccent, modifier = Modifier.size(18.dp)) },
+                modifier = Modifier.fillMaxWidth()
+            )
 
-            // Secondary Dismiss Button
-            TactileBox(
+            OtoTonalButton(
+                text = "Continue to App",
                 onClick = onClose,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(m3SurfaceContainerHigh().copy(alpha = 0.6f))
-            ) {
-                Text(
-                    text = "Continue to App",
-                    fontFamily = ModernSansFont,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                    color = m3OnSurfaceVariant()
-                )
-            }
+                height = 42.dp,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
 
 @Composable
-private fun DonationSupporterCard(
+private fun DonationSupporterCardContent(
     supporter: DonationSupporter,
-    accentColor: Color
+    accentColor: androidx.compose.ui.graphics.Color
 ) {
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(m3SurfaceContainer().copy(alpha = 0.75f))
-            .border(0.6.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(12.dp))
-            .padding(12.dp)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // Supporter identity row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (supporter.isFeatureRequest) accentColor.copy(alpha = 0.2f)
+                            else m3SubtleFill(alpha = 0.14f)
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    // Avatar bubble
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (supporter.isFeatureRequest) accentColor.copy(alpha = 0.2f)
-                                else Color.White.copy(alpha = 0.12f)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = supporter.name.firstOrNull()?.uppercase() ?: "S",
-                            fontFamily = ModernSansFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            color = if (supporter.isFeatureRequest) accentColor else m3OnSurface()
-                        )
-                    }
-
                     Text(
-                        text = supporter.name,
+                        text = supporter.name.firstOrNull()?.uppercase() ?: "S",
                         fontFamily = ModernSansFont,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = m3OnSurface()
+                        fontSize = 11.sp,
+                        color = if (supporter.isFeatureRequest) accentColor else m3OnSurface()
                     )
                 }
 
-                // Badge
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(
-                            if (supporter.isFeatureRequest) accentColor.copy(alpha = 0.18f)
-                            else Color.White.copy(alpha = 0.08f)
-                        )
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = supporter.badge,
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.sp,
-                        color = if (supporter.isFeatureRequest) accentColor else m3OnSurfaceVariant()
-                    )
-                }
+                Text(
+                    text = supporter.name,
+                    fontFamily = ModernSansFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.5.sp,
+                    color = m3OnSurface()
+                )
             }
 
-            // Supporter message
-            if (supporter.message.isNotBlank()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.Black.copy(alpha = 0.25f))
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = "\"${supporter.message}\"",
-                        fontFamily = ModernSansFont,
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp,
-                        color = m3OnSurface().copy(alpha = 0.9f)
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        if (supporter.isFeatureRequest) accentColor.copy(alpha = 0.18f)
+                        else m3SubtleFill(alpha = 0.10f)
                     )
-                }
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = supporter.badge,
+                    fontFamily = ModernSansFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 10.sp,
+                    color = if (supporter.isFeatureRequest) accentColor else m3OnSurfaceVariant()
+                )
+            }
+        }
+
+        if (supporter.message.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(m3SurfaceContainerHigh())
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "\"${supporter.message}\"",
+                    fontFamily = ModernSansFont,
+                    fontSize = 12.sp,
+                    lineHeight = 16.5.sp,
+                    color = m3OnSurface()
+                )
             }
         }
     }

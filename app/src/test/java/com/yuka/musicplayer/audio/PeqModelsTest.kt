@@ -500,51 +500,6 @@ class PeqModelsTest {
     }
 
     @Test
-    fun testPagerBoundaryHorizontalDragLock() {
-        // Page 1 (Playlist right boundary): dragging left (deltaX < 0) past right edge must be blocked
-        assertTrue(
-            "Leftward drag at Playlist right boundary (page 1) must be blocked",
-            com.yuka.musicplayer.ui.views.shouldBlockPagerHorizontalDrag(
-                currentPage = 1,
-                currentPageOffsetFraction = 0f,
-                deltaX = -45f,
-                pageCount = 2
-            )
-        )
-        // Page 1 (Playlist): dragging right (deltaX > 0) back to Library (page 0) must be allowed
-        assertFalse(
-            "Rightward drag from Playlist back to Library must remain allowed",
-            com.yuka.musicplayer.ui.views.shouldBlockPagerHorizontalDrag(
-                currentPage = 1,
-                currentPageOffsetFraction = 0f,
-                deltaX = 45f,
-                pageCount = 2
-            )
-        )
-
-        // Page 0 (Library left boundary): dragging right (deltaX > 0) past left edge must be blocked
-        assertTrue(
-            "Rightward drag at Library left boundary (page 0) must be blocked",
-            com.yuka.musicplayer.ui.views.shouldBlockPagerHorizontalDrag(
-                currentPage = 0,
-                currentPageOffsetFraction = 0f,
-                deltaX = 45f,
-                pageCount = 2
-            )
-        )
-        // Page 0 (Library): dragging left (deltaX < 0) forward to Playlist (page 1) must be allowed
-        assertFalse(
-            "Leftward drag from Library forward to Playlist must remain allowed",
-            com.yuka.musicplayer.ui.views.shouldBlockPagerHorizontalDrag(
-                currentPage = 0,
-                currentPageOffsetFraction = 0f,
-                deltaX = -45f,
-                pageCount = 2
-            )
-        )
-    }
-
-    @Test
     fun testShouldPromptPeqDspSwitch_onlyPromptsWhenHybridHardwareUacIsEnabled() {
         // Already in Universal 64-Bit DSP mode (isHardwareVolumeEnabled = false): must NOT prompt
         assertFalse(
@@ -641,134 +596,56 @@ class PeqModelsTest {
     }
 
     @Test
-    fun `resolvePagerTargetPage and resolveViewStateForPagerPage keep navbar and pager synchronized`() {
+    fun `resolvePagerTargetPage maps ViewState tabs and preserves non-tab overlay page`() {
         assertEquals(
             0,
             com.yuka.musicplayer.ui.views.resolvePagerTargetPage(
-                viewState = com.yuka.musicplayer.model.ViewState.LIBRARY,
-                currentPage = 1
+                viewState = com.yuka.musicplayer.model.ViewState.HOME,
+                currentPage = 3
             )
         )
         assertEquals(
             1,
+            com.yuka.musicplayer.ui.views.resolvePagerTargetPage(
+                viewState = com.yuka.musicplayer.model.ViewState.LIBRARY,
+                currentPage = 0
+            )
+        )
+        assertEquals(
+            2,
+            com.yuka.musicplayer.ui.views.resolvePagerTargetPage(
+                viewState = com.yuka.musicplayer.model.ViewState.FOLDERS,
+                currentPage = 0
+            )
+        )
+        assertEquals(
+            3,
             com.yuka.musicplayer.ui.views.resolvePagerTargetPage(
                 viewState = com.yuka.musicplayer.model.ViewState.PLAYLIST,
                 currentPage = 0
             )
         )
-        // Non-tab states preserve current pager page
         assertEquals(
-            1,
+            2,
             com.yuka.musicplayer.ui.views.resolvePagerTargetPage(
                 viewState = com.yuka.musicplayer.model.ViewState.SETTINGS,
-                currentPage = 1
-            )
-        )
-
-        // Pager page -> ViewState resolution across repeated Library <-> Playlist switches
-        assertEquals(
-            com.yuka.musicplayer.model.ViewState.PLAYLIST,
-            com.yuka.musicplayer.ui.views.resolveViewStateForPagerPage(
-                page = 1,
-                currentViewState = com.yuka.musicplayer.model.ViewState.LIBRARY
-            )
-        )
-        assertEquals(
-            com.yuka.musicplayer.model.ViewState.LIBRARY,
-            com.yuka.musicplayer.ui.views.resolveViewStateForPagerPage(
-                page = 0,
-                currentViewState = com.yuka.musicplayer.model.ViewState.PLAYLIST
-            )
-        )
-        assertNull(
-            com.yuka.musicplayer.ui.views.resolveViewStateForPagerPage(
-                page = 0,
-                currentViewState = com.yuka.musicplayer.model.ViewState.SETTINGS
+                currentPage = 2
             )
         )
     }
 
     @Test
-    fun `resolveActiveNavViewState stays 100 percent synchronized across fast swipes, rapid navbar taps, and drag interruptions`() {
-        // 1. Settled states (pendingNavTargetPage = null, isPagerDragged = false)
-        assertEquals(
-            com.yuka.musicplayer.model.ViewState.LIBRARY,
-            com.yuka.musicplayer.ui.views.resolveActiveNavViewState(
-                pendingNavTargetPage = null,
-                isPagerDragged = false,
-                currentPage = 0,
-                currentPageOffsetFraction = 0f
-            )
-        )
-        assertEquals(
-            com.yuka.musicplayer.model.ViewState.PLAYLIST,
-            com.yuka.musicplayer.ui.views.resolveActiveNavViewState(
-                pendingNavTargetPage = null,
-                isPagerDragged = false,
-                currentPage = 1,
-                currentPageOffsetFraction = 0f
-            )
-        )
+    fun testPeqNyquistDecrampingPreserves12kHzAirBalance() {
+        val hfBands = PeqConfiguration.createDefaultBands().mapIndexed { i, b ->
+            if (i == 8) b.copy(freqHz = 12000f, gainDb = 4.0f, q = 1.41f, filterType = PeqFilterType.PEAKING) else b
+        }
+        val responseAt44k = PeqEvaluator.evaluateCurve(hfBands, floatArrayOf(12000f), 0f, 44100.0)[0]
+        val responseAt48k = PeqEvaluator.evaluateCurve(hfBands, floatArrayOf(12000f), 0f, 48000.0)[0]
+        assertEquals(4.0f, responseAt44k, 0.05f)
+        assertEquals(4.0f, responseAt48k, 0.05f)
 
-        // 2. Continuous fast left-right swipe across 0.50f midpoint without discontinuity
-        assertEquals(
-            com.yuka.musicplayer.model.ViewState.LIBRARY,
-            com.yuka.musicplayer.ui.views.resolveActiveNavViewState(
-                pendingNavTargetPage = null,
-                isPagerDragged = true,
-                currentPage = 0,
-                currentPageOffsetFraction = 0.49f
-            )
-        )
-        assertEquals(
-            com.yuka.musicplayer.model.ViewState.PLAYLIST,
-            com.yuka.musicplayer.ui.views.resolveActiveNavViewState(
-                pendingNavTargetPage = null,
-                isPagerDragged = true,
-                currentPage = 0,
-                currentPageOffsetFraction = 0.50f
-            )
-        )
-        assertEquals(
-            com.yuka.musicplayer.model.ViewState.PLAYLIST,
-            com.yuka.musicplayer.ui.views.resolveActiveNavViewState(
-                pendingNavTargetPage = null,
-                isPagerDragged = true,
-                currentPage = 1,
-                currentPageOffsetFraction = -0.49f
-            )
-        )
-        assertEquals(
-            com.yuka.musicplayer.model.ViewState.LIBRARY,
-            com.yuka.musicplayer.ui.views.resolveActiveNavViewState(
-                pendingNavTargetPage = null,
-                isPagerDragged = true,
-                currentPage = 0,
-                currentPageOffsetFraction = 0.49f
-            )
-        )
-
-        // 3. Instant 0ms visual feedback on navbar tap while pager is still animating from page 0 -> 1
-        assertEquals(
-            com.yuka.musicplayer.model.ViewState.PLAYLIST,
-            com.yuka.musicplayer.ui.views.resolveActiveNavViewState(
-                pendingNavTargetPage = 1,
-                isPagerDragged = false,
-                currentPage = 0,
-                currentPageOffsetFraction = 0.10f
-            )
-        )
-
-        // 4. User interrupts programmatic navbar animation by dragging back on page 0:
-        //    isPagerDragged = true must immediately override pendingNavTargetPage!
-        assertEquals(
-            com.yuka.musicplayer.model.ViewState.LIBRARY,
-            com.yuka.musicplayer.ui.views.resolveActiveNavViewState(
-                pendingNavTargetPage = 1,
-                isPagerDragged = true,
-                currentPage = 0,
-                currentPageOffsetFraction = 0.20f
-            )
-        )
+        // Skirt at 16 kHz stays smooth and preserves air balance without harsh Nyquist cramping
+        val skirtAt44k = PeqEvaluator.evaluateCurve(hfBands, floatArrayOf(16000f), 0f, 44100.0)[0]
+        assertTrue("16 kHz skirt at 44.1 kHz should stay positive & smooth, was $skirtAt44k", skirtAt44k in 0.5f..3.6f)
     }
 }

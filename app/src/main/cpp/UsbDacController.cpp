@@ -329,6 +329,33 @@ bool is_hardware_volume_enabled() {
   return g_audioState.preferHardwareVolume.load();
 }
 
+bool should_prefer_high_precision_altsetting(
+    bool peq_active,
+    bool comp_active,
+    float raw_vol,
+    bool prefer_hw,
+    bool hw_supported,
+    int16_t min_db,
+    int16_t max_db,
+    int16_t res_db
+) {
+  if (peq_active || comp_active) return true;
+  if (raw_vol >= 0.999f || raw_vol <= 0.0f) return false;
+  if (!prefer_hw || !hw_supported) return true;
+  const float desired_db = compute_perceptual_db(raw_vol);
+  int32_t raw_target = static_cast<int32_t>(max_db) +
+                       static_cast<int32_t>(std::lround(desired_db * 256.0f));
+  const int16_t step = (res_db > 0) ? res_db : 1;
+  if (step > 1) {
+    raw_target = ((raw_target - max_db) / step) * step + max_db;
+  }
+  if (raw_target < min_db) raw_target = min_db;
+  if (raw_target > max_db) raw_target = max_db;
+  const float applied_hw_db = static_cast<float>(raw_target - max_db) / 256.0f;
+  const float residual_db = desired_db - applied_hw_db;
+  return residual_db < -0.05f;
+}
+
 int get_subframe_size(const struct libusb_interface_descriptor *alt) {
   auto parse_extra = [](const unsigned char *extra, int extra_length) -> int {
     int pos = 0;
@@ -1132,13 +1159,21 @@ bool init_usb_dac_internal(int fd) {
     if (source_bytes > 4)
       source_bytes = 4;
 
+    const bool prefer_hw = g_audioState.preferHardwareVolume.load(std::memory_order_relaxed);
     const PeqCoeffBank peqSnap = g_audioState.peqState.snapshotActiveBank();
-    const bool peq_active = g_audioState.peqState.enabled.load(std::memory_order_relaxed) && peqSnap.hasActiveFilter;
+    const bool peq_active = !prefer_hw && g_audioState.peqState.enabled.load(std::memory_order_relaxed) && peqSnap.hasActiveFilter;
     const CompressorCoeffBank compSnap = g_audioState.compressorState.snapshotActiveBank();
-    const bool comp_active = g_audioState.compressorState.enabled.load(std::memory_order_relaxed) && compSnap.hasActiveProcessing;
-    const bool sw_vol_attenuating = !g_audioState.preferHardwareVolume.load(std::memory_order_relaxed) &&
-                                    (g_audioState.rawLinearVolume.load(std::memory_order_relaxed) < 0.999f);
-    const bool dsp_high_precision_alt = peq_active || comp_active || sw_vol_attenuating;
+    const bool comp_active = !prefer_hw && g_audioState.compressorState.enabled.load(std::memory_order_relaxed) && compSnap.hasActiveProcessing;
+    const bool dsp_high_precision_alt = should_prefer_high_precision_altsetting(
+        peq_active,
+        comp_active,
+        g_audioState.rawLinearVolume.load(std::memory_order_relaxed),
+        prefer_hw,
+        g_audioState.isHardwareVolumeSupported.load(std::memory_order_relaxed),
+        g_audioState.minVolumeDb.load(std::memory_order_relaxed),
+        g_audioState.maxVolumeDb.load(std::memory_order_relaxed),
+        g_audioState.resVolumeDb.load(std::memory_order_relaxed)
+    );
 
     AltSettingInfo best_alt = g_audioState.validAlts[0];
     int best_score = -1;

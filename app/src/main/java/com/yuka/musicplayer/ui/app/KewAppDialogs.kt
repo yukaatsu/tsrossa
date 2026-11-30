@@ -4,11 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.hardware.usb.UsbManager
 import android.widget.Toast
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.yuka.musicplayer.audio.AudioEngine
 import com.yuka.musicplayer.audio.DacVolumeState
 import com.yuka.musicplayer.audio.PeqConfiguration
@@ -22,7 +20,6 @@ import com.yuka.musicplayer.model.Playlist
 import com.yuka.musicplayer.model.ViewState
 import com.yuka.musicplayer.player.LibraryStateHolder
 import com.yuka.musicplayer.player.PlaybackStateHolder
-import com.yuka.musicplayer.ui.components.CyberBottomSheet
 import com.yuka.musicplayer.ui.dialogs.AppModalActionHandler
 import com.yuka.musicplayer.ui.dialogs.AppModalSheetsHost
 import com.yuka.musicplayer.ui.dialogs.CreatePlaylistDialog
@@ -34,8 +31,6 @@ import com.yuka.musicplayer.ui.dialogs.SelectPlaylistDialog
 import com.yuka.musicplayer.ui.dialogs.WarmupConfirmDialog
 import com.yuka.musicplayer.ui.dialogs.WarmupHudDialog
 import com.yuka.musicplayer.ui.diagnostics.DacTelemetryState
-import com.yuka.musicplayer.ui.views.SettingsView
-import com.yuka.musicplayer.ui.views.settings.SettingsSubPage
 import com.yuka.musicplayer.update.DownloadState
 import com.yuka.musicplayer.update.ReleaseInfo
 import com.yuka.musicplayer.update.UpdateCheckState
@@ -65,7 +60,6 @@ internal fun shouldPromptPeqDspSwitch(
     isHardwareVolumeEnabled: Boolean
 ): Boolean = shouldPromptDspModeSwitch(wasPeqEnabled, willEnablePeq, isHardwareVolumeEnabled)
 
-@Suppress("UNUSED_PARAMETER")
 @Composable
 fun KewAppDialogs(
     context: Context,
@@ -78,7 +72,6 @@ fun KewAppDialogs(
     welcomeModalState: WelcomeModalCycleState,
     telemetry: DacTelemetryState,
     viewState: ViewState,
-    onViewStateChange: (ViewState) -> Unit,
     modalActionHandler: AppModalActionHandler,
     upcomingTracks: List<File>,
     isDacConnected: Boolean = false,
@@ -88,6 +81,8 @@ fun KewAppDialogs(
     onOpenSystemLogs: () -> Unit = {},
     showSignalPathModal: Boolean = false,
     onDismissSignalPathModal: () -> Unit = {},
+    onOpenSignalPathModal: () -> Unit = {},
+    onTriggerDacWarmup: () -> Unit = {},
     showVolumeModal: Boolean = false,
     onDismissVolumeModal: () -> Unit = {},
     onOpenVolumeModal: () -> Unit = {},
@@ -95,24 +90,17 @@ fun KewAppDialogs(
     onPendingPeqEnableConfigChange: (PeqConfiguration?) -> Unit = {},
     showHelpPanel: Boolean,
     onDismissHelpPanel: () -> Unit,
-    onOpenHelpPanel: () -> Unit = {},
     showQueuePanel: Boolean,
     onDismissQueuePanel: () -> Unit,
-    showSettingsModal: Boolean,
-    onDismissSettingsModal: () -> Unit,
-    onOpenSettingsModal: () -> Unit,
     showPeqModal: Boolean,
     onDismissPeqModal: () -> Unit,
-    onOpenPeqModal: () -> Unit,
     showFolderPickerDialog: Boolean,
     onDismissFolderPickerDialog: () -> Unit,
-    onOpenFolderPickerDialog: () -> Unit,
     showCreatePlaylistDialog: Boolean,
     onDismissCreatePlaylistDialog: () -> Unit,
     onOpenCreatePlaylistDialog: () -> Unit,
     playlistToRename: Playlist?,
     onDismissRenamePlaylist: () -> Unit,
-    onOpenRenamePlaylist: (Playlist) -> Unit,
     showSelectPlaylistDialog: Boolean,
     onDismissSelectPlaylistDialog: () -> Unit,
     onOpenSelectPlaylistDialog: () -> Unit = {},
@@ -130,16 +118,16 @@ fun KewAppDialogs(
     trackActionTarget: File?,
     onDismissTrackAction: () -> Unit,
     onSelectMultiple: (File) -> Unit,
+    openedFromNowPlaying: Boolean = false,
+    activePlaylistId: String? = null,
     showWarmupConfirmModal: Boolean,
     onDismissWarmupConfirm: () -> Unit,
     onConfirmWarmup: (String) -> Unit,
     showWarmupHud: Boolean,
     warmupDacName: String,
     onWarmupFinished: () -> Unit,
-    settingsInitialSubPage: SettingsSubPage,
     showPermissionDialog: Boolean,
     onDismissPermissionDialog: () -> Unit,
-    onOpenPermissionDialog: () -> Unit,
     isNotificationGranted: Boolean,
     isStorageGranted: Boolean,
     isAllFilesAccessGranted: Boolean,
@@ -162,30 +150,7 @@ fun KewAppDialogs(
     onSavedCustomCompressorProfileChange: (SavedCustomCompressorProfile?) -> Unit = {},
     onExportJsonFileRequest: (String, String) -> Unit,
     onImportJsonFileRequest: () -> Unit,
-    bgMode: String,
-    onBgModeChange: (String) -> Unit,
-    fontScale: Float,
-    onFontScaleChange: (Float) -> Unit,
-    hapticEnabled: Boolean,
-    onHapticChange: (Boolean) -> Unit,
-    keepAwake: Boolean,
-    onKeepAwakeChange: (Boolean) -> Unit,
-    defaultScreenStr: String,
-    onDefaultScreenChange: (String) -> Unit,
-    accentMode: String,
-    onAccentModeChange: (String) -> Unit,
-    accentFixedColorStr: String,
-    onAccentFixedColorChange: (String) -> Unit,
-    themeMode: String,
-    onThemeModeChange: (String) -> Unit,
-    usbBufferProfile: Int,
-    onUsbBufferProfileChange: (Int) -> Unit,
-    surfaceStyle: String,
-    onSurfaceStyleChange: (String) -> Unit,
-    modalBlurEnabled: Boolean,
-    onModalBlurEnabledChange: (Boolean) -> Unit,
-    makeFolderAsPlaylist: Boolean,
-    onMakeFolderAsPlaylistChange: (Boolean) -> Unit
+    usbBufferProfile: Int
 ) {
     val coroutineScope = rememberCoroutineScope()
 
@@ -200,12 +165,11 @@ fun KewAppDialogs(
         }
     )
 
-    if (showWarmupHud) {
-        WarmupHudDialog(
-            dacName = warmupDacName,
-            onWarmupFinished = onWarmupFinished
-        )
-    }
+    WarmupHudDialog(
+        visible = showWarmupHud,
+        dacName = warmupDacName,
+        onWarmupFinished = onWarmupFinished
+    )
 
     // 2. Modal Sheets Host (Logs, Help, Update, Permissions, Queue, Track Options)
     AppModalSheetsHost(
@@ -234,6 +198,8 @@ fun KewAppDialogs(
         onOpenSystemLogs = onOpenSystemLogs,
         showSignalPathModal = showSignalPathModal,
         onDismissSignalPathModal = onDismissSignalPathModal,
+        onOpenSignalPath = onOpenSignalPathModal,
+        onTriggerDacWarmup = onTriggerDacWarmup,
         showVolumeModal = showVolumeModal,
         onDismissVolumeModal = onDismissVolumeModal,
         onOpenVolumeModal = onOpenVolumeModal,
@@ -290,6 +256,9 @@ fun KewAppDialogs(
             onDismissTrackAction()
             onRequestDeleteTracks(listOf(file))
         },
+        openedFromNowPlaying = openedFromNowPlaying,
+        activePlaylistId = activePlaylistId,
+        onRemoveFromPlaylist = modalActionHandler::onRemoveFromPlaylist,
         trackDetailsTarget = trackDetailsTarget,
         onDismissTrackDetails = onDismissTrackDetails,
         tracksToDelete = tracksToDelete,
@@ -343,23 +312,28 @@ fun KewAppDialogs(
         onDismissRequest = onDismissSelectPlaylistDialog,
         onSelectPlaylist = { playlist ->
             onDismissSelectPlaylistDialog()
-            val filesToAdd = if (selectedTracksForPlaylist.isNotEmpty()) {
-                selectedTracksForPlaylist
-            } else if (trackToAddForPlaylist != null) {
-                listOf(trackToAddForPlaylist)
-            } else emptyList()
+            val singleTrack = if (selectedTracksForPlaylist.isEmpty()) trackToAddForPlaylist else null
+            if (singleTrack != null && playlist.trackPaths.contains(singleTrack.absolutePath)) {
+                modalActionHandler.onRemoveFromPlaylist(playlist.id, singleTrack.absolutePath)
+            } else {
+                val filesToAdd = if (selectedTracksForPlaylist.isNotEmpty()) {
+                    selectedTracksForPlaylist
+                } else if (trackToAddForPlaylist != null) {
+                    listOf(trackToAddForPlaylist)
+                } else emptyList()
 
-            if (filesToAdd.isNotEmpty()) {
-                coroutineScope.launch(Dispatchers.IO) {
-                    var addedCount = 0
-                    filesToAdd.forEach { file ->
-                        if (!playlist.trackPaths.contains(file.absolutePath)) {
-                            modalActionHandler.onAddToPlaylist(playlist.id, file.absolutePath)
-                            addedCount++
+                if (filesToAdd.isNotEmpty()) {
+                    coroutineScope.launch(Dispatchers.IO) {
+                        var addedCount = 0
+                        filesToAdd.forEach { file ->
+                            if (!playlist.trackPaths.contains(file.absolutePath)) {
+                                modalActionHandler.onAddToPlaylist(playlist.id, file.absolutePath)
+                                addedCount++
+                            }
                         }
-                    }
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "$addedCount track${if (addedCount == 1) "" else "s"} added to '${playlist.name}'", Toast.LENGTH_SHORT).show()
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(context, "$addedCount track${if (addedCount == 1) "" else "s"} added to '${playlist.name}'", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             }
@@ -371,81 +345,6 @@ fun KewAppDialogs(
             onOpenCreatePlaylistDialog()
         }
     )
-
-    // 4. Settings View inside CyberBottomSheet
-    CyberBottomSheet(
-        visible = showSettingsModal,
-        onDismissRequest = onDismissSettingsModal,
-        maxHeightFraction = 0.88f,
-        maxWidth = 440.dp
-    ) {
-        SettingsView(
-            prefs = sharedPref,
-            bgMode = bgMode,
-            onBgModeChange = onBgModeChange,
-            fontScale = fontScale,
-            onFontScaleChange = onFontScaleChange,
-            hapticEnabled = hapticEnabled,
-            onHapticChange = onHapticChange,
-            keepAwake = keepAwake,
-            onKeepAwakeChange = onKeepAwakeChange,
-            defaultScreen = defaultScreenStr,
-            onDefaultScreenChange = onDefaultScreenChange,
-            accentMode = accentMode,
-            onAccentModeChange = onAccentModeChange,
-            accentFixedColorStr = accentFixedColorStr,
-            onAccentFixedColorChange = onAccentFixedColorChange,
-            themeMode = themeMode,
-            onThemeModeChange = onThemeModeChange,
-            isNotificationGranted = isNotificationGranted,
-            isStorageGranted = isStorageGranted,
-            isAllFilesAccessGranted = isAllFilesAccessGranted,
-            isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
-            visible = showSettingsModal,
-            onRequestNotification = onRequestNotification,
-            onRequestStorage = onRequestStorage,
-            onRequestAllFilesAccess = onRequestAllFilesAccess,
-            onRequestBatteryOptimization = onRequestBatteryOptimization,
-            onOpenPermissionDialog = {
-                onDismissSettingsModal()
-                onOpenPermissionDialog()
-            },
-            onOpenHelp = {
-                onDismissSettingsModal()
-                onOpenHelpPanel()
-            },
-            updateCheckState = updateCheckState,
-            onOpenUpdateDialog = {
-                onDismissSettingsModal()
-                welcomeModalState.showUpdatePanel = true
-            },
-            onOpenLogs = {
-                onDismissSettingsModal()
-                onOpenSystemLogs()
-            },
-            onOpenDonationModal = {
-                onDismissSettingsModal()
-                welcomeModalState.showDonationModal = true
-            },
-            usbBufferProfile = usbBufferProfile,
-            onUsbBufferProfileChange = onUsbBufferProfileChange,
-            isPeqActive = peqConfig.enabled,
-            isCompressorActive = compressorConfig.enabled,
-            onOpenPeq = {
-                onDismissSettingsModal()
-                onOpenPeqModal()
-            },
-            initialSubPage = settingsInitialSubPage,
-            surfaceStyle = surfaceStyle,
-            onSurfaceStyleChange = onSurfaceStyleChange,
-            modalBlurEnabled = modalBlurEnabled,
-            onModalBlurEnabledChange = onModalBlurEnabledChange,
-            makeFolderAsPlaylist = makeFolderAsPlaylist,
-            onMakeFolderAsPlaylistChange = onMakeFolderAsPlaylistChange,
-            onBackFromRoot = onDismissSettingsModal,
-            modifier = Modifier.fillMaxSize()
-        )
-    }
 
     val localPendingPeqState = androidx.compose.runtime.remember {
         androidx.compose.runtime.mutableStateOf<PeqConfiguration?>(null)
@@ -645,9 +544,10 @@ fun KewAppDialogs(
 
     PeqDspSwitchNoticeDialog(
         visible = playbackState.showDacRequiredNoticeDialog && !isDacConnected,
-        title = "USB DAC Required for Playback",
-        subtitle = "DIRECT USB HARDWARE AUDIO • DAC DISCONNECTED",
-        message = "tsrossa is a dedicated Bit-Perfect USB DAC audio player that streams directly to external USB audio hardware (bypassing Android AudioFlinger and internal phone speakers).\n\nPlease connect a compatible USB DAC (Dongle or Desktop DAC) to your device to play music.",
+        title = "Connect a USB DAC",
+        subtitle = "Audio device needed",
+        message = "Plug in your USB DAC or dongle to start playing music.",
+        confirmText = "OK",
         onDismissRequest = { playbackState.showDacRequiredNoticeDialog = false }
     )
 

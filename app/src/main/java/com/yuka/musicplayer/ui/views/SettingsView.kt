@@ -1,62 +1,65 @@
 package com.yuka.musicplayer.ui.views
 
-import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yuka.musicplayer.ui.app.AppSettingsStateHolder
 import com.yuka.musicplayer.ui.components.*
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.TerminalWhite
-import com.yuka.musicplayer.ui.theme.glassMorphic
+import com.yuka.musicplayer.ui.theme.OtoDisplayFont
+import com.yuka.musicplayer.ui.theme.OtoMotion
+import com.yuka.musicplayer.ui.theme.OtoRadii
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
+import com.yuka.musicplayer.ui.theme.m3SubtleFill
+import com.yuka.musicplayer.ui.theme.m3SurfaceBase
+import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
+import com.yuka.musicplayer.ui.theme.resolveGroupedPosition
 import com.yuka.musicplayer.ui.views.settings.*
 import com.yuka.musicplayer.update.UpdateCheckState
 
+private data class SettingsCategorySpec(
+    val subPage: SettingsSubPage,
+    val title: String,
+    val subtitle: String,
+    val icon: @Composable () -> Unit
+)
+
 /**
- * Android-Style Hierarchical Settings Screen:
- * - Root: 5 Clean Glassmorphic Category Cards (Appearance, Playback & Audio, Setup, Updates, About).
- * - Submenus: Detail views with top navigation header and BackHandler support.
- * - Mini Player & Navigation Bar remain visible throughout.
+ * Full-Screen M3E Settings Screen:
+ * Consumes [AppSettingsStateHolder] cleanly without 48 raw preference callbacks.
  */
 @Composable
 fun SettingsView(
-    prefs: SharedPreferences,
-    bgMode: String,
-    onBgModeChange: (String) -> Unit,
-    fontScale: Float,
-    onFontScaleChange: (Float) -> Unit,
-    hapticEnabled: Boolean,
-    onHapticChange: (Boolean) -> Unit,
-    keepAwake: Boolean,
-    onKeepAwakeChange: (Boolean) -> Unit,
-    defaultScreen: String,
-    onDefaultScreenChange: (String) -> Unit,
-    accentMode: String,
-    onAccentModeChange: (String) -> Unit,
-    accentFixedColorStr: String,
-    onAccentFixedColorChange: (String) -> Unit,
-    themeMode: String = "DARK",
-    onThemeModeChange: (String) -> Unit = {},
+    settingsState: AppSettingsStateHolder,
     isNotificationGranted: Boolean = true,
     isStorageGranted: Boolean = true,
     isAllFilesAccessGranted: Boolean = true,
@@ -71,289 +74,435 @@ fun SettingsView(
     onOpenUpdateDialog: () -> Unit = {},
     onOpenLogs: () -> Unit = {},
     onOpenDonationModal: () -> Unit = {},
-    usbBufferProfile: Int = 1,
-    onUsbBufferProfileChange: (Int) -> Unit = {},
-    isPeqActive: Boolean = false,
-    isCompressorActive: Boolean = false,
     onOpenPeq: () -> Unit = {},
     initialSubPage: SettingsSubPage = SettingsSubPage.ROOT,
     onBackFromRoot: () -> Unit = {},
-    surfaceStyle: String = "BLUR_OPACITY",
-    onSurfaceStyleChange: (String) -> Unit = {},
-    modalBlurEnabled: Boolean = true,
-    onModalBlurEnabledChange: (Boolean) -> Unit = {},
-    makeFolderAsPlaylist: Boolean = false,
-    onMakeFolderAsPlaylistChange: (Boolean) -> Unit = {},
     visible: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val accent = LocalAccentColor.current
-    var currentSubPage by remember(initialSubPage) { mutableStateOf(initialSubPage) }
+    val focusManager = LocalFocusManager.current
+    var currentSubPage by remember(initialSubPage, visible) { mutableStateOf(initialSubPage) }
+    var searchQuery by remember(visible) { mutableStateOf("") }
+    var searchBarBounds by remember { mutableStateOf<Rect?>(null) }
 
-    // Intercept back gesture: navigate to ROOT if in submenu, or return to previous tab if at ROOT
     BackHandler(enabled = visible) {
-        if (currentSubPage != SettingsSubPage.ROOT) {
-            currentSubPage = SettingsSubPage.ROOT
-        } else {
-            onBackFromRoot()
+        focusManager.clearFocus(force = true)
+        when {
+            currentSubPage != SettingsSubPage.ROOT -> currentSubPage = SettingsSubPage.ROOT
+            searchQuery.isNotEmpty() -> searchQuery = ""
+            else -> onBackFromRoot()
         }
     }
 
-    AnimatedContent(
-        targetState = currentSubPage,
-        transitionSpec = {
-            if (targetState != SettingsSubPage.ROOT) {
-                (androidx.compose.animation.slideInHorizontally(
-                    animationSpec = androidx.compose.animation.core.tween(210, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                ) { it / 4 } + fadeIn(
-                    animationSpec = androidx.compose.animation.core.tween(180)
-                )) togetherWith (androidx.compose.animation.slideOutHorizontally(
-                    animationSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                ) { -it / 5 } + fadeOut(
-                    animationSpec = androidx.compose.animation.core.tween(140)
-                ))
-            } else {
-                (androidx.compose.animation.slideInHorizontally(
-                    animationSpec = androidx.compose.animation.core.tween(210, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                ) { -it / 5 } + fadeIn(
-                    animationSpec = androidx.compose.animation.core.tween(180)
-                )) togetherWith (androidx.compose.animation.slideOutHorizontally(
-                    animationSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                ) { it / 4 } + fadeOut(
-                    animationSpec = androidx.compose.animation.core.tween(140)
-                ))
-            }
-        },
-        label = "settingsSubPageTransition",
-        modifier = modifier.fillMaxSize()
-    ) { subPage ->
+    val filteredSearchEntries = remember(searchQuery) {
+        filterSettingsEntries(searchQuery)
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxSize()
+            .background(m3SurfaceBase().copy(alpha = 1f)),
+        color = m3SurfaceBase().copy(alpha = 1f)
+    ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxSize()
+                .dismissFocusOnOutsideTap(
+                    focusManager = focusManager,
+                    activeInputBoundsProvider = { searchBarBounds }
+                )
+                .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
-            if (subPage == SettingsSubPage.ROOT) {
-                // ==========================================
-                // ROOT: 5 CATEGORY MENU CARDS
-                // ==========================================
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TactileBox(
-                            onClick = onBackFromRoot,
-                            pressedScale = 0.88f,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(com.yuka.musicplayer.ui.theme.m3SubtleFill(alpha = 0.08f))
-                        ) {
-                            GlyphArrowBack(color = accent, modifier = Modifier.size(16.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 60.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TactileBox(
+                    onClick = {
+                        focusManager.clearFocus(force = true)
+                        if (currentSubPage != SettingsSubPage.ROOT) {
+                            currentSubPage = SettingsSubPage.ROOT
+                        } else {
+                            onBackFromRoot()
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Settings",
-                            color = accent,
-                            fontSize = 20.sp,
-                            fontFamily = ModernSansFont,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    ModalCloseButton(onClick = onBackFromRoot)
-                }
-
-                // 1. Appearance Card
-                SettingsMenuCard(
-                    title = "Appearance",
-                    subtitle = "Theme, Light/Dark mode, Accent color, Surface style",
-                    icon = { GlyphAlbum(color = accent, modifier = Modifier.size(20.dp)) },
-                    onClick = { currentSubPage = SettingsSubPage.APPEARANCE }
-                )
-
-                // 2. Playback & Audio Card
-                SettingsMenuCard(
-                    title = "Playback & Audio",
-                    subtitle = "Screen timeout, Default view, USB buffer profile",
-                    icon = { GlyphPlay(color = accent, modifier = Modifier.size(20.dp)) },
-                    onClick = { currentSubPage = SettingsSubPage.PLAYBACK_AUDIO }
-                )
-
-                // 3. Playlist Card
-                SettingsMenuCard(
-                    title = "Playlist",
-                    subtitle = "Folder-based playlists and playlist behavior",
-                    icon = { GlyphPlaylists(color = accent, modifier = Modifier.size(20.dp)) },
-                    onClick = { currentSubPage = SettingsSubPage.PLAYLIST }
-                )
-
-                // 4. Setup & Permissions Card
-                SettingsMenuCard(
-                    title = "Setup & Permissions",
-                    subtitle = "Notifications, Storage access, Battery optimization",
-                    icon = { GlyphLock(color = accent, modifier = Modifier.size(20.dp)) },
-                    onClick = { currentSubPage = SettingsSubPage.SETUP }
-                )
-
-                // 5. Updates Card
-                SettingsMenuCard(
-                    title = "Updates",
-                    subtitle = "Application updates and changelog",
-                    icon = { GlyphRefresh(color = accent, modifier = Modifier.size(20.dp)) },
-                    onClick = { currentSubPage = SettingsSubPage.UPDATES }
-                )
-
-                // 6. About Card
-                SettingsMenuCard(
-                    title = "About",
-                    subtitle = "Developer profile, Discord bug report, source code & donation",
-                    icon = { GlyphInfo(color = accent, modifier = Modifier.size(20.dp)) },
-                    onClick = { currentSubPage = SettingsSubPage.ABOUT }
-                )
-            } else {
-                // ==========================================
-                // SUBMENU DETAIL VIEW
-                // ==========================================
-                // Top Navigation Header
-                Row(
+                    },
+                    pressedScale = 0.90f,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(m3SurfaceContainerLow())
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TactileBox(
-                            onClick = { currentSubPage = SettingsSubPage.ROOT },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
-                            modifier = Modifier
-                                .glassMorphic(
-                                    backgroundColor = com.yuka.musicplayer.ui.theme.m3SubtleFill(alpha = 0.08f),
-                                    shape = RoundedCornerShape(50)
+                    GlyphArrowBack(color = m3OnSurface(), modifier = Modifier.size(18.dp))
+                }
+                Spacer(modifier = Modifier.width(14.dp))
+                AnimatedContent(
+                    targetState = currentSubPage,
+                    transitionSpec = {
+                        val forward = targetState != SettingsSubPage.ROOT
+                        (fadeIn(tween(190, easing = OtoMotion.EmphasizedDecelerate)) +
+                            slideInHorizontally(tween(190, easing = OtoMotion.EmphasizedDecelerate)) { w ->
+                                if (forward) w / 6 else -w / 6
+                            })
+                            .togetherWith(fadeOut(tween(130, easing = OtoMotion.EmphasizedAccelerate)))
+                            .using(null)
+                    },
+                    label = "settingsTopBarTitle",
+                    modifier = Modifier.weight(1f)
+                ) { page ->
+                    Text(
+                        text = if (page == SettingsSubPage.ROOT) "Settings" else page.title,
+                        color = m3OnSurface(),
+                        fontSize = 22.sp,
+                        fontFamily = OtoDisplayFont,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            AnimatedContent(
+                targetState = currentSubPage,
+                transitionSpec = {
+                    OtoMotion.drilldownTransition(forward = targetState != SettingsSubPage.ROOT)
+                },
+                label = "settingsSubPageTransition",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) { subPage ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (subPage == SettingsSubPage.ROOT) {
+                        SettingsSearchInputBar(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            accent = accent,
+                            modifier = Modifier.trackFocusBounds { bounds -> searchBarBounds = bounds }
+                        )
+
+                        AnimatedContent(
+                            targetState = searchQuery.isNotBlank(),
+                            transitionSpec = {
+                                OtoMotion.microFadeScaleTransition(0.98f)
+                            },
+                            label = "settingsSearchTransition"
+                        ) { isSearching ->
+                            if (isSearching) {
+                                SettingsSearchResultsBlock(
+                                    entries = filteredSearchEntries,
+                                    onNavigate = { currentSubPage = it }
                                 )
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                GlyphArrowBack(color = accent, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Settings",
-                                    color = com.yuka.musicplayer.ui.theme.m3OnSurface(),
-                                    fontSize = 12.sp,
-                                    fontFamily = ModernSansFont,
-                                    fontWeight = FontWeight.Medium
+                            } else {
+                                SettingsCategoriesBlock(
+                                    accent = accent,
+                                    onSelectCategory = { currentSubPage = it }
                                 )
                             }
                         }
+                    } else {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        when (subPage) {
+                            SettingsSubPage.APPEARANCE -> {
+                                ThemeSettingsSection(
+                                    bgMode = settingsState.bgMode,
+                                    onBgModeChange = settingsState::updateBgMode,
+                                    accentMode = settingsState.accentMode,
+                                    onAccentModeChange = settingsState::updateAccentMode,
+                                    accentFixedColorStr = settingsState.accentFixedColorStr,
+                                    onAccentFixedColorChange = settingsState::updateAccentFixedColor,
+                                    themeMode = settingsState.themeMode,
+                                    onThemeModeChange = settingsState::updateThemeMode,
+                                    modalBlurEnabled = settingsState.modalBlurEnabled,
+                                    onModalBlurEnabledChange = settingsState::updateModalBlurEnabled,
+                                    nowPlayingStyle = settingsState.nowPlayingStyleStr,
+                                    onNowPlayingStyleChange = settingsState::updateNowPlayingStyle,
+                                    miniPlayerSkipButtons = settingsState.miniPlayerSkipButtons,
+                                    onMiniPlayerSkipButtonsChange = settingsState::updateMiniPlayerSkipButtons
+                                )
 
-                        Spacer(modifier = Modifier.width(12.dp))
+                                TypographyHapticsSection(
+                                    fontScale = settingsState.fontScale,
+                                    onFontScaleChange = settingsState::updateFontScale,
+                                    hapticEnabled = settingsState.hapticEnabled,
+                                    onHapticChange = settingsState::updateHapticEnabled
+                                )
+                            }
 
-                        Text(
-                            text = subPage.title,
-                            color = com.yuka.musicplayer.ui.theme.m3OnSurface(),
-                            fontSize = 17.sp,
-                            fontFamily = ModernSansFont,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
+                            SettingsSubPage.PLAYBACK_AUDIO -> {
+                                PlaybackLaunchSection(
+                                    keepAwake = settingsState.keepAwake,
+                                    onKeepAwakeChange = settingsState::updateKeepAwake,
+                                    defaultScreen = settingsState.defaultScreenStr,
+                                    onDefaultScreenChange = settingsState::updateDefaultScreen,
+                                    usbBufferProfile = settingsState.usbBufferProfile,
+                                    onUsbBufferProfileChange = settingsState::updateUsbBufferProfile,
+                                    isPeqActive = settingsState.peqConfig.enabled,
+                                    isCompressorActive = settingsState.compressorConfig.enabled,
+                                    onOpenPeq = onOpenPeq
+                                )
+                            }
+
+                            SettingsSubPage.SETUP -> {
+                                PermissionsSettingsSection(
+                                    isNotificationGranted = isNotificationGranted,
+                                    isStorageGranted = isStorageGranted,
+                                    isAllFilesAccessGranted = isAllFilesAccessGranted,
+                                    isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
+                                    onRequestNotification = onRequestNotification,
+                                    onRequestStorage = onRequestStorage,
+                                    onRequestAllFilesAccess = onRequestAllFilesAccess,
+                                    onRequestBatteryOptimization = onRequestBatteryOptimization,
+                                    onOpenPermissionDialog = onOpenPermissionDialog
+                                )
+                            }
+
+                            SettingsSubPage.UPDATES -> {
+                                ApplicationUpdatesSection(
+                                    updateCheckState = updateCheckState,
+                                    onOpenUpdateDialog = onOpenUpdateDialog
+                                )
+                            }
+
+                            SettingsSubPage.ABOUT -> {
+                                DeveloperInfoSection(
+                                    onOpenLogs = onOpenLogs,
+                                    onOpenHelp = onOpenHelp
+                                )
+                                DonationSupportSection(
+                                    onOpenDonationModal = onOpenDonationModal
+                                )
+                            }
+
+                            SettingsSubPage.ROOT -> Unit
+                        }
                     }
 
-                    ModalCloseButton(onClick = onBackFromRoot)
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                when (subPage) {
-                    SettingsSubPage.APPEARANCE -> {
-                        ThemeSettingsSection(
-                            bgMode = bgMode,
-                            onBgModeChange = onBgModeChange,
-                            accentMode = accentMode,
-                            onAccentModeChange = onAccentModeChange,
-                            accentFixedColorStr = accentFixedColorStr,
-                            onAccentFixedColorChange = onAccentFixedColorChange,
-                            themeMode = themeMode,
-                            onThemeModeChange = onThemeModeChange,
-                            surfaceStyle = surfaceStyle,
-                            onSurfaceStyleChange = onSurfaceStyleChange,
-                            modalBlurEnabled = modalBlurEnabled,
-                            onModalBlurEnabledChange = onModalBlurEnabledChange
-                        )
-
-                        TypographyHapticsSection(
-                            prefs = prefs,
-                            fontScale = fontScale,
-                            onFontScaleChange = onFontScaleChange,
-                            hapticEnabled = hapticEnabled,
-                            onHapticChange = onHapticChange
-                        )
-                    }
-
-                    SettingsSubPage.PLAYBACK_AUDIO -> {
-                        PlaybackLaunchSection(
-                            prefs = prefs,
-                            keepAwake = keepAwake,
-                            onKeepAwakeChange = onKeepAwakeChange,
-                            defaultScreen = defaultScreen,
-                            onDefaultScreenChange = onDefaultScreenChange,
-                            usbBufferProfile = usbBufferProfile,
-                            onUsbBufferProfileChange = onUsbBufferProfileChange,
-                            isPeqActive = isPeqActive,
-                            isCompressorActive = isCompressorActive,
-                            onOpenPeq = onOpenPeq
-                        )
-                    }
-
-                    SettingsSubPage.PLAYLIST -> {
-                        PlaylistSettingsSection(
-                            makeFolderAsPlaylist = makeFolderAsPlaylist,
-                            onMakeFolderAsPlaylistChange = onMakeFolderAsPlaylistChange
-                        )
-                    }
-
-                    SettingsSubPage.SETUP -> {
-                        PermissionsSettingsSection(
-                            isNotificationGranted = isNotificationGranted,
-                            isStorageGranted = isStorageGranted,
-                            isAllFilesAccessGranted = isAllFilesAccessGranted,
-                            isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
-                            onRequestNotification = onRequestNotification,
-                            onRequestStorage = onRequestStorage,
-                            onRequestAllFilesAccess = onRequestAllFilesAccess,
-                            onRequestBatteryOptimization = onRequestBatteryOptimization,
-                            onOpenPermissionDialog = onOpenPermissionDialog
-                        )
-                    }
-
-                    SettingsSubPage.UPDATES -> {
-                        ApplicationUpdatesSection(
-                            updateCheckState = updateCheckState,
-                            onOpenUpdateDialog = onOpenUpdateDialog
-                        )
-                    }
-
-                    SettingsSubPage.ABOUT -> {
-                        DeveloperInfoSection(
-                            onOpenLogs = onOpenLogs,
-                            onOpenHelp = onOpenHelp
-                        )
-
-                        DonationSupportSection(
-                            onOpenDonationModal = onOpenDonationModal
-                        )
-                    }
-
-                    SettingsSubPage.ROOT -> { /* Handled above */ }
+                    Spacer(modifier = Modifier.height(32.dp))
                 }
             }
+        }
+    }
+}
 
-            // Bottom headroom so the last card scrolls comfortably above MiniPlayer & Navigation bar
-            Spacer(modifier = Modifier.height(168.dp))
+@Composable
+private fun SettingsSearchInputBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    accent: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .background(m3SurfaceContainerLow())
+            .border(1.dp, m3SubtleFill(alpha = 0.14f), RoundedCornerShape(26.dp))
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        GlyphSearch(color = accent, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(12.dp))
+        Box(modifier = Modifier.weight(1f)) {
+            if (query.isEmpty()) {
+                Text(
+                    text = "Search settings...",
+                    color = m3OnSurfaceVariant().copy(alpha = 0.65f),
+                    fontSize = 14.5.sp,
+                    fontFamily = ModernSansFont
+                )
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth(),
+                textStyle = com.yuka.musicplayer.ui.theme.otoInputTextStyle(
+                    color = m3OnSurface(),
+                    fontSize = 14.5.sp,
+                    fontFamily = ModernSansFont
+                ),
+                singleLine = true,
+                cursorBrush = SolidColor(accent)
+            )
+        }
+        if (query.isNotEmpty()) {
+            TactileBox(
+                onClick = { onQueryChange("") },
+                pressedScale = 0.85f,
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+            ) {
+                GlyphClose(color = m3OnSurfaceVariant(), modifier = Modifier.size(15.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSearchResultsBlock(
+    entries: List<SettingsSearchEntry>,
+    onNavigate: (SettingsSubPage) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OtoSectionEyebrow(text = "SEARCH RESULTS (${entries.size})")
+        if (entries.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 36.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No matching settings found",
+                    color = m3OnSurfaceVariant(),
+                    fontSize = 14.sp,
+                    fontFamily = ModernSansFont
+                )
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(OtoRadii.GroupedGap)) {
+                entries.forEachIndexed { index, entry ->
+                    OtoGroupedCard(
+                        position = resolveGroupedPosition(index, entries.size),
+                        containerColor = m3SurfaceContainerLow(),
+                        onClick = { onNavigate(entry.targetPage) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = entry.title,
+                                    color = m3OnSurface(),
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = ModernSansFont
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "${entry.targetPage.title} • ${entry.subtitle}",
+                                    color = m3OnSurfaceVariant(),
+                                    fontSize = 12.sp,
+                                    fontFamily = ModernSansFont
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            GlyphChevronRight(
+                                color = m3OnSurfaceVariant(),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCategoriesBlock(
+    accent: androidx.compose.ui.graphics.Color,
+    onSelectCategory: (SettingsSubPage) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val categories = listOf(
+            SettingsCategorySpec(
+                subPage = SettingsSubPage.APPEARANCE,
+                title = "Appearance",
+                subtitle = "Now Playing style, Dark/Light mode, Accent palette",
+                icon = { GlyphAlbum(color = accent, modifier = Modifier.size(20.dp)) }
+            ),
+            SettingsCategorySpec(
+                subPage = SettingsSubPage.PLAYBACK_AUDIO,
+                title = "Playback & Audio",
+                subtitle = "Screen timeout, Default launch tab, USB buffer, PEQ",
+                icon = { GlyphPlay(color = accent, modifier = Modifier.size(20.dp), filled = true) }
+            ),
+            SettingsCategorySpec(
+                subPage = SettingsSubPage.SETUP,
+                title = "Setup & Permissions",
+                subtitle = "Notifications, Storage access, Battery optimization",
+                icon = { GlyphLock(color = accent, modifier = Modifier.size(20.dp)) }
+            ),
+            SettingsCategorySpec(
+                subPage = SettingsSubPage.UPDATES,
+                title = "Updates",
+                subtitle = "Application updates and changelog timeline",
+                icon = { GlyphRefresh(color = accent, modifier = Modifier.size(20.dp)) }
+            ),
+            SettingsCategorySpec(
+                subPage = SettingsSubPage.ABOUT,
+                title = "About",
+                subtitle = "Developer profile, System logs, Discord & donation",
+                icon = { GlyphInfo(color = accent, modifier = Modifier.size(20.dp)) }
+            )
+        )
+
+        OtoSectionEyebrow(text = "PREFERENCES")
+
+        Column(verticalArrangement = Arrangement.spacedBy(OtoRadii.GroupedGap)) {
+            categories.forEachIndexed { index, spec ->
+                OtoGroupedCard(
+                    position = resolveGroupedPosition(index, categories.size),
+                    containerColor = m3SurfaceContainerLow(),
+                    onClick = { onSelectCategory(spec.subPage) }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(accent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            spec.icon()
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = spec.title,
+                                color = m3OnSurface(),
+                                fontSize = 15.5.sp,
+                                fontFamily = ModernSansFont,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = spec.subtitle,
+                                color = m3OnSurfaceVariant(),
+                                fontSize = 12.sp,
+                                fontFamily = ModernSansFont,
+                                lineHeight = 16.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        GlyphChevronRight(
+                            color = m3OnSurfaceVariant(),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }

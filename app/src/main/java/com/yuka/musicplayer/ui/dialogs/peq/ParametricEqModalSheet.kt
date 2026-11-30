@@ -1,10 +1,16 @@
 package com.yuka.musicplayer.ui.dialogs
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import com.yuka.musicplayer.ui.theme.OtoMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,12 +61,12 @@ import com.yuka.musicplayer.ui.dialogs.compressor.DynamicsCompressorTabContent
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.LocalIsDarkTheme
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.TerminalFont
+import com.yuka.musicplayer.ui.theme.OtoMonoFont
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
 import com.yuka.musicplayer.ui.theme.m3SurfaceContainerHigh
 import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
-import com.yuka.musicplayer.util.ColorContrastHelper
+import com.yuka.musicplayer.ui.theme.resolveOnAccentColor
 import java.util.Locale
 import kotlin.math.round
 
@@ -86,11 +92,10 @@ fun ParametricEqModalSheet(
     CyberBottomSheet(
         visible = visible,
         onDismissRequest = onDismissRequest,
-        maxHeightFraction = 0.94f,
-        maxWidth = 480.dp
+        maxHeightFraction = 0.90f
     ) {
         val accent = LocalAccentColor.current
-        val onAccent = ColorContrastHelper.getOnAccentColor(accent)
+        val onAccent = resolveOnAccentColor(accent)
         val isDark = LocalIsDarkTheme.current
         val onSurfaceColor = m3OnSurface()
         val isEqEnabled = config.enabled
@@ -163,123 +168,58 @@ fun ParametricEqModalSheet(
                         },
                         color = if (isAnyDspActive) accent else disabledGrey,
                         fontSize = 10.5.sp,
-                        fontFamily = TerminalFont,
+                        fontFamily = OtoMonoFont,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (selectedStudioTab == 0) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    if (isEqEnabled) accent
-                                    else m3SurfaceContainerHigh()
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = if (isEqEnabled) accent else onSurfaceColor.copy(alpha = 0.25f),
-                                    shape = RoundedCornerShape(50)
-                                )
-                                .clickable {
-                                    onConfigChange(config.copy(enabled = !config.enabled))
-                                }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (isEqEnabled) "PEQ ON" else "PEQ OFF",
-                                color = if (isEqEnabled) onAccent else onSurfaceColor,
-                                fontSize = 11.sp,
-                                fontFamily = TerminalFont,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        Switch(
-                            checked = config.enabled,
-                            onCheckedChange = { isEnabled ->
-                                onConfigChange(config.copy(enabled = isEnabled))
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = onAccent,
-                                checkedTrackColor = accent,
-                                checkedBorderColor = accent,
-                                uncheckedThumbColor = onSurfaceColor.copy(alpha = 0.85f),
-                                uncheckedTrackColor = m3SurfaceContainerHigh(),
-                                uncheckedBorderColor = onSurfaceColor.copy(alpha = 0.28f)
-                            )
+                if (selectedStudioTab == 0) {
+                    Switch(
+                        checked = config.enabled,
+                        onCheckedChange = { isEnabled ->
+                            onConfigChange(config.copy(enabled = isEnabled))
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = onAccent,
+                            checkedTrackColor = accent,
+                            checkedBorderColor = accent,
+                            uncheckedThumbColor = onSurfaceColor.copy(alpha = 0.85f),
+                            uncheckedTrackColor = m3SurfaceContainerHigh(),
+                            uncheckedBorderColor = onSurfaceColor.copy(alpha = 0.28f)
                         )
-                    }
-                    ModalCloseButton(onClick = onDismissRequest)
+                    )
                 }
             }
 
             // Segmented 2-Tab Bar: [ Parametric EQ ] | [ Dynamics ]
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(m3SurfaceContainerHigh())
-                    .border(1.dp, subtleBorder, RoundedCornerShape(12.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                listOf(
-                    Triple(0, "Parametric EQ", config.enabled),
-                    Triple(1, "Dynamics", compressorConfig.enabled)
-                ).forEach { (tabIdx, tabTitle, moduleOn) ->
-                    val isSelected = selectedStudioTab == tabIdx
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(if (isSelected) m3SurfaceContainerLow() else Color.Transparent)
-                            .border(
-                                width = if (isSelected) 1.dp else 0.dp,
-                                color = if (isSelected) accent.copy(alpha = 0.45f) else Color.Transparent,
-                                shape = RoundedCornerShape(9.dp)
-                            )
-                            .clickable { selectedStudioTab = tabIdx }
-                            .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (moduleOn) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(androidx.compose.foundation.shape.CircleShape)
-                                    .background(Color(0xFF00E676))
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                        }
-                        Text(
-                            text = tabTitle,
-                            color = if (isSelected) onSurfaceColor else m3OnSurfaceVariant(),
-                            fontSize = 12.sp,
-                            fontFamily = ModernSansFont,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                        )
-                    }
-                }
-            }
+            OtoSegmentedPillRow(
+                options = listOf(
+                    if (config.enabled) "Parametric EQ • ON" else "Parametric EQ",
+                    if (compressorConfig.enabled) "Dynamics • ON" else "Dynamics"
+                ),
+                selectedIndex = selectedStudioTab,
+                onSelect = { selectedStudioTab = it }
+            )
 
-            if (selectedStudioTab == 1) {
-                DynamicsCompressorTabContent(
-                    visible = visible,
-                    config = compressorConfig,
-                    audioEngine = audioEngine,
-                    savedCustomProfile = savedCustomCompressorProfile,
-                    onConfigChange = onCompressorConfigChange,
-                    onSaveCustomProfile = onSaveCustomCompressorProfile,
-                    onDeleteCustomProfile = onDeleteCustomCompressorProfile
-                )
-            } else {
+            AnimatedContent(
+                targetState = selectedStudioTab,
+                transitionSpec = {
+                    OtoMotion.drilldownTransition(forward = targetState > initialState)
+                },
+                label = "audioDspStudioTabTransition"
+            ) { activeStudioTab ->
+                if (activeStudioTab == 1) {
+                    DynamicsCompressorTabContent(
+                        visible = visible,
+                        config = compressorConfig,
+                        audioEngine = audioEngine,
+                        savedCustomProfile = savedCustomCompressorProfile,
+                        onConfigChange = onCompressorConfigChange,
+                        onSaveCustomProfile = onSaveCustomCompressorProfile,
+                        onDeleteCustomProfile = onDeleteCustomCompressorProfile
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
             // =====================================================================
             // 2. ERGONOMIC ACTION TOOLBAR (minHeight = 40.dp, 100% Phosphor Icons)
@@ -454,8 +394,8 @@ fun ParametricEqModalSheet(
             // =====================================================================
             AnimatedVisibility(
                 visible = showSavePresetCard && isEqEnabled,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(110))
             ) {
                 PeqSavePresetCard(
                     accentColor = effectiveAccent,
@@ -488,8 +428,8 @@ fun ParametricEqModalSheet(
 
             AnimatedVisibility(
                 visible = showExportImportCard && isEqEnabled,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(110))
             ) {
                 PeqExportImportCard(
                     accentColor = effectiveAccent,
@@ -513,8 +453,8 @@ fun ParametricEqModalSheet(
 
             AnimatedVisibility(
                 visible = showGuideCard && isEqEnabled,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(110))
             ) {
                 PeqTutorialGuideCard(
                     accentColor = effectiveAccent,
@@ -528,25 +468,85 @@ fun ParametricEqModalSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(20.dp))
                     .background(m3SurfaceContainerLow())
                     .border(
                         0.8.dp,
                         if (isEqEnabled) accent.copy(alpha = 0.25f) else subtleBorder,
-                        RoundedCornerShape(16.dp)
+                        RoundedCornerShape(20.dp)
                     )
             ) {
-                PeqFrequencyResponseGraph(
-                    bands = config.bands,
-                    preampDb = config.effectivePreampDb,
-                    accentColor = accent,
-                    isEnabled = isEqEnabled,
-                    selectedBandIndex = selectedBandIndex,
-                    onSelectBand = { selectedBandIndex = it },
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(136.dp)
-                )
+                        .padding(top = 8.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .height(136.dp)
+                            .padding(start = 8.dp, end = 6.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Text(
+                            text = "+12",
+                            color = m3OnSurfaceVariant().copy(alpha = 0.72f),
+                            fontFamily = OtoMonoFont,
+                            fontSize = 10.sp
+                        )
+                        Text(
+                            text = "0",
+                            color = m3OnSurfaceVariant().copy(alpha = 0.72f),
+                            fontFamily = OtoMonoFont,
+                            fontSize = 10.sp
+                        )
+                        Text(
+                            text = "-12",
+                            color = m3OnSurfaceVariant().copy(alpha = 0.72f),
+                            fontFamily = OtoMonoFont,
+                            fontSize = 10.sp
+                        )
+                    }
+
+                    PeqFrequencyResponseGraph(
+                        bands = config.bands,
+                        preampDb = config.effectivePreampDb,
+                        accentColor = accent,
+                        isEnabled = isEqEnabled,
+                        selectedBandIndex = selectedBandIndex,
+                        onSelectBand = { selectedBandIndex = it },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(136.dp)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 34.dp, end = 10.dp, top = 4.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "20 Hz",
+                        color = m3OnSurfaceVariant().copy(alpha = 0.72f),
+                        fontFamily = OtoMonoFont,
+                        fontSize = 10.sp
+                    )
+                    Text(
+                        text = "1 kHz",
+                        color = m3OnSurfaceVariant().copy(alpha = 0.72f),
+                        fontFamily = OtoMonoFont,
+                        fontSize = 10.sp
+                    )
+                    Text(
+                        text = "20 kHz",
+                        color = m3OnSurfaceVariant().copy(alpha = 0.72f),
+                        fontFamily = OtoMonoFont,
+                        fontSize = 10.sp
+                    )
+                }
 
                 // Adaptive divider between graph and preamp bar
                 Box(
@@ -577,7 +577,7 @@ fun ParametricEqModalSheet(
                                 text = preampText,
                                 color = if (isEqEnabled) onSurfaceColor else disabledGrey,
                                 fontSize = 12.5.sp,
-                                fontFamily = TerminalFont,
+                                fontFamily = OtoMonoFont,
                                 fontWeight = FontWeight.SemiBold
                             )
                             if (config.autoPreampEnabled && displayPreamp < -0.05f) {
@@ -585,7 +585,7 @@ fun ParametricEqModalSheet(
                                     text = "Anti-Clip",
                                     color = effectiveAccent,
                                     fontSize = 10.5.sp,
-                                    fontFamily = TerminalFont,
+                                    fontFamily = OtoMonoFont,
                                     fontWeight = FontWeight.Medium
                                 )
                             }
@@ -751,8 +751,10 @@ fun ParametricEqModalSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-            } // end selectedStudioTab == 0
+                    Spacer(modifier = Modifier.height(16.dp))
+                    }
+                }
+            }
         }
     }
 }

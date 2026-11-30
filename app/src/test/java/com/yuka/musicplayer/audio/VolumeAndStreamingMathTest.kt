@@ -1294,4 +1294,81 @@ class VolumeAndStreamingMathTest {
         requestClearHaltAsync(ep = 0x07, controlMutexAvailable = true)
         assertEquals(1, queuedEndpoints.size)
     }
+
+    @Test
+    fun `shouldPreferHighPrecisionAltSetting promotes 24 or 32 bit container on hybrid residual attenuation`() {
+        val minDb = (-16384).toShort() // -64 dB
+        val maxDb = 0.toShort()        //   0 dB
+        val resDb = 256.toShort()      //   1 dB step
+
+        // 100% Bit-Perfect unity in Hybrid Hardware UAC -> 1:1 native container (false)
+        assertFalse(
+            AudioEngine.shouldPreferHighPrecisionAltSetting(
+                slider = 1.0f,
+                preferHardwareVolume = true,
+                isHardwareVolumeSupported = true,
+                minDb = minDb,
+                maxDb = maxDb,
+                resDb = resDb,
+                peqEffective = false,
+                compEffective = false
+            )
+        )
+
+        // 50% (-16.97 dB) with 1 dB hardware step (-16 dB) -> -0.97 dB residual software trim -> high precision (true)
+        assertTrue(
+            AudioEngine.shouldPreferHighPrecisionAltSetting(
+                slider = 0.50f,
+                preferHardwareVolume = true,
+                isHardwareVolumeSupported = true,
+                minDb = minDb,
+                maxDb = maxDb,
+                resDb = resDb,
+                peqEffective = false,
+                compEffective = false
+            )
+        )
+
+        // 75% (-6.00 dB) exact 1 dB step -> 0.00 dB residual trim -> 1:1 native container (false)
+        assertFalse(
+            AudioEngine.shouldPreferHighPrecisionAltSetting(
+                slider = 0.75f,
+                preferHardwareVolume = true,
+                isHardwareVolumeSupported = true,
+                minDb = minDb,
+                maxDb = maxDb,
+                resDb = resDb,
+                peqEffective = false,
+                compEffective = false
+            )
+        )
+
+        // Universal 64-Bit DSP attenuation at 50% -> high precision (true)
+        assertTrue(
+            AudioEngine.shouldPreferHighPrecisionAltSetting(
+                slider = 0.50f,
+                preferHardwareVolume = false,
+                isHardwareVolumeSupported = true,
+                minDb = minDb,
+                maxDb = maxDb,
+                resDb = resDb,
+                peqEffective = false,
+                compEffective = false
+            )
+        )
+
+        // Active PEQ at 100% -> high precision (true)
+        assertTrue(
+            AudioEngine.shouldPreferHighPrecisionAltSetting(
+                slider = 1.0f,
+                preferHardwareVolume = false,
+                isHardwareVolumeSupported = false,
+                minDb = minDb,
+                maxDb = maxDb,
+                resDb = resDb,
+                peqEffective = true,
+                compEffective = false
+            )
+        )
+    }
 }

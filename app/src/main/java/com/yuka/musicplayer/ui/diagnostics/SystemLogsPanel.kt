@@ -28,15 +28,14 @@ import com.yuka.musicplayer.audio.AudioEngine
 import com.yuka.musicplayer.model.RefusedTrackEntry
 import com.yuka.musicplayer.model.ViewState
 import com.yuka.musicplayer.ui.components.GlyphClipboard
-import com.yuka.musicplayer.ui.components.ModalCloseButton
-import com.yuka.musicplayer.ui.components.TactileBox
+import com.yuka.musicplayer.ui.components.OtoTonalButton
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
 import com.yuka.musicplayer.ui.theme.TerminalFont
 import com.yuka.musicplayer.ui.theme.TerminalGray
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
-import com.yuka.musicplayer.ui.theme.m3SurfaceContainerHigh
+import com.yuka.musicplayer.ui.theme.m3SubtleFill
 import com.yuka.musicplayer.utils.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -71,8 +70,7 @@ fun SystemLogsPanel(
     isPeqEnabled: Boolean = false,
     isCompressorEnabled: Boolean = false,
     isBitPerfectDirectPass: Boolean = false,
-    isGaplessReady: Boolean = false,
-    onClose: () -> Unit
+    isGaplessReady: Boolean = false
 ) {
     val coroutineScope = rememberCoroutineScope()
     var dacName by remember { mutableStateOf("External USB DAC") }
@@ -98,7 +96,7 @@ fun SystemLogsPanel(
             .fillMaxSize()
             .padding(horizontal = 4.dp, vertical = 2.dp)
     ) {
-        // --- Header Bar (Row 1: Title & Close) ---
+        // --- Header Bar ---
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -119,9 +117,9 @@ fun SystemLogsPanel(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
-                        text = "System Logs & Diagnostics", 
-                        color = m3OnSurface(), 
-                        fontSize = 17.sp,
+                        text = "System Logs & Diagnostics",
+                        color = m3OnSurface(),
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = ModernSansFont,
                         maxLines = 1,
@@ -135,8 +133,6 @@ fun SystemLogsPanel(
                     )
                 }
             }
-
-            ModalCloseButton(onClick = onClose)
         }
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -147,7 +143,8 @@ fun SystemLogsPanel(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TactileBox(
+            OtoTonalButton(
+                text = "Copy Report",
                 onClick = {
                     coroutineScope.launch(Dispatchers.IO) {
                         try {
@@ -194,33 +191,18 @@ fun SystemLogsPanel(
                         }
                     }
                 },
-                pressedScale = 0.94f,
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(50))
-                    .background(m3SurfaceContainerHigh())
-                    .padding(vertical = 10.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
+                height = 42.dp,
+                leadingIcon = {
                     GlyphClipboard(
                         color = LocalAccentColor.current,
                         modifier = Modifier.size(14.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Copy Report",
-                        color = m3OnSurface(),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = ModernSansFont
-                    )
-                }
-            }
+                },
+                modifier = Modifier.weight(1f)
+            )
 
-            TactileBox(
+            OtoTonalButton(
+                text = "Share Report",
                 onClick = {
                     coroutineScope.launch(Dispatchers.IO) {
                         try {
@@ -280,30 +262,13 @@ fun SystemLogsPanel(
                         }
                     }
                 },
-                pressedScale = 0.94f,
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(50))
-                    .background(m3SurfaceContainerHigh())
-                    .padding(vertical = 10.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = "Share Report",
-                        color = LocalAccentColor.current,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = ModernSansFont
-                    )
-                }
-            }
+                height = 42.dp,
+                modifier = Modifier.weight(1f)
+            )
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        Divider(color = Color.White.copy(alpha = 0.08f), thickness = 1.dp)
+        Divider(color = m3SubtleFill(alpha = 0.12f), thickness = 1.dp)
 
         // --- Scrollable Diagnostics Body ---
         Column(

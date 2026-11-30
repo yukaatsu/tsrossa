@@ -23,10 +23,6 @@ data class BreadcrumbSegment(
     val directory: File
 )
 
-internal val AUDIO_EXTENSIONS = setOf(
-    "mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "alac", "aif", "aiff", "dsd", "dff", "dsf"
-)
-
 /**
  * Rapidly queries MediaStore to find all folders containing audio files and their counts.
  */

@@ -32,6 +32,8 @@ object FolderBrowserSliceBuilder {
         var recursiveCount: Int = 0
         val childSubfolderNames = HashSet<String>()
         var lastModified: Long = 0L
+        var coverTrackPath: String = ""
+        var coverTrackLastModified: Long = 0L
     }
 
     /**
@@ -141,6 +143,10 @@ object FolderBrowserSliceBuilder {
                 acc.recursiveCount++
                 if (item.isSupported) {
                     acc.recursivePlayableFiles.add(item.file)
+                    if (acc.coverTrackPath.isEmpty()) {
+                        acc.coverTrackPath = item.filePath.ifEmpty { item.file.absolutePath }
+                        acc.coverTrackLastModified = item.dateModified
+                    }
                 }
                 if (item.dateModified > acc.lastModified) {
                     acc.lastModified = item.dateModified
@@ -172,7 +178,9 @@ object FolderBrowserSliceBuilder {
                 directMusicCount = acc.directFiles.size,
                 recursiveMusicCount = acc.recursiveCount,
                 subfoldersCount = acc.childSubfolderNames.size,
-                lastModified = acc.lastModified
+                lastModified = acc.lastModified,
+                coverTrackPath = acc.coverTrackPath,
+                coverTrackLastModified = acc.coverTrackLastModified
             )
         }
 

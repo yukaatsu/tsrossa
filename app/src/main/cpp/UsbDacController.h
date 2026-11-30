@@ -15,3 +15,13 @@ void control_thread_func();
 void set_volume(float volume);
 void set_hardware_volume_enabled(bool enabled);
 bool is_hardware_volume_enabled();
+bool should_prefer_high_precision_altsetting(
+    bool peq_active,
+    bool comp_active,
+    float raw_vol,
+    bool prefer_hw,
+    bool hw_supported,
+    int16_t min_db,
+    int16_t max_db,
+    int16_t res_db
+);

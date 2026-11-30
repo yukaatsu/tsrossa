@@ -1,6 +1,5 @@
 package com.yuka.musicplayer.ui.views.settings
 
-import android.content.SharedPreferences
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -10,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -19,12 +17,9 @@ import com.yuka.musicplayer.ui.components.GlyphMinus
 import com.yuka.musicplayer.ui.components.TactileBox
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.TerminalFont
-import com.yuka.musicplayer.ui.theme.TerminalWhite
 
 @Composable
 fun TypographyHapticsSection(
-    prefs: SharedPreferences,
     fontScale: Float,
     onFontScaleChange: (Float) -> Unit,
     hapticEnabled: Boolean,
@@ -49,9 +44,7 @@ fun TypographyHapticsSection(
         ) {
             TactileBox(
                 onClick = {
-                    val newScale = (fontScale - 0.1f).coerceAtLeast(0.8f)
-                    onFontScaleChange(newScale)
-                    prefs.edit().putFloat("font_scale", newScale).apply()
+                    onFontScaleChange((fontScale - 0.1f).coerceAtLeast(0.8f))
                 },
                 pressedScale = 0.88f,
                 modifier = Modifier
@@ -81,9 +74,7 @@ fun TypographyHapticsSection(
 
             TactileBox(
                 onClick = {
-                    val newScale = (fontScale + 0.1f).coerceAtMost(1.5f)
-                    onFontScaleChange(newScale)
-                    prefs.edit().putFloat("font_scale", newScale).apply()
+                    onFontScaleChange((fontScale + 0.1f).coerceAtMost(1.5f))
                 },
                 pressedScale = 0.88f,
                 modifier = Modifier
@@ -101,10 +92,7 @@ fun TypographyHapticsSection(
             title = "Haptic Tactile Feedback",
             subtitle = "Vibration ticks on button & transport interaction",
             isChecked = hapticEnabled,
-            onCheckedChange = { enabled ->
-                onHapticChange(enabled)
-                prefs.edit().putBoolean("haptic_enabled", enabled).apply()
-            }
+            onCheckedChange = onHapticChange
         )
     }
 }

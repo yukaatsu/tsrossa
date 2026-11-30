@@ -17,7 +17,6 @@ import com.yuka.musicplayer.ui.components.TactileBox
 import com.yuka.musicplayer.ui.dialogs.PermissionStatusRow
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.TerminalFont
 
 @Composable
 fun PermissionsSettingsSection(

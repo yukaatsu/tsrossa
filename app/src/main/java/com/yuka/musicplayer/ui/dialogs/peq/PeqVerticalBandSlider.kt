@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.audio.PeqBand
 import com.yuka.musicplayer.ui.theme.LocalIsDarkTheme
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.TerminalFont
+import com.yuka.musicplayer.ui.theme.OtoMonoFont
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
 import com.yuka.musicplayer.util.ColorContrastHelper
@@ -114,7 +114,7 @@ internal fun PeqVerticalBandSlider(
                 else -> m3OnSurfaceVariant()
             },
             fontSize = 11.sp,
-            fontFamily = TerminalFont,
+            fontFamily = OtoMonoFont,
             fontWeight = if (isSelected || abs(band.gainDb) > 0.05f) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1
         )

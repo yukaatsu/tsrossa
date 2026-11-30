@@ -24,10 +24,13 @@ import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.ui.components.TactileBox
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
+import com.yuka.musicplayer.ui.theme.OtoRadii
 import com.yuka.musicplayer.ui.theme.TerminalFont
-import com.yuka.musicplayer.ui.theme.TerminalGray
 import com.yuka.musicplayer.ui.theme.m3OnSurface
+import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
+import com.yuka.musicplayer.ui.theme.m3SubtleFill
 import com.yuka.musicplayer.ui.theme.m3SurfaceContainerHigh
+import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -83,21 +86,21 @@ fun AppLogsSection(context: Context) {
                     onClick = { selectedCategory = cat },
                     pressedScale = 0.94f,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isSel) LocalAccentColor.current.copy(alpha = 0.22f) else m3SurfaceContainerHigh())
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isSel) LocalAccentColor.current.copy(alpha = 0.16f) else m3SurfaceContainerLow())
                         .border(
                             width = 1.dp,
-                            color = if (isSel) LocalAccentColor.current.copy(alpha = 0.6f) else Color.Transparent,
-                            shape = RoundedCornerShape(8.dp)
+                            color = if (isSel) LocalAccentColor.current.copy(alpha = 0.50f) else m3SubtleFill(0.12f),
+                            shape = RoundedCornerShape(16.dp)
                         )
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = cat,
-                        color = if (isSel) LocalAccentColor.current else TerminalGray,
+                        color = if (isSel) LocalAccentColor.current else m3OnSurfaceVariant(),
                         fontFamily = ModernSansFont,
                         fontSize = 11.sp,
-                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal
+                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
                     )
                 }
             }
@@ -113,7 +116,7 @@ fun AppLogsSection(context: Context) {
         ) {
             Text(
                 text = if (selectedCategory == "LOGCAT") "${logcatLines.size} logcat entries" else "${filteredLogs.size} events",
-                color = TerminalGray,
+                color = m3OnSurfaceVariant(),
                 fontSize = 10.5.sp,
                 fontFamily = TerminalFont
             )
@@ -135,9 +138,9 @@ fun AppLogsSection(context: Context) {
                     },
                     pressedScale = 0.94f,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(m3SurfaceContainerHigh())
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Text(
                         text = if (isLoadingLogcat || isRefreshing) "..." else "Refresh",
@@ -153,9 +156,9 @@ fun AppLogsSection(context: Context) {
                         onClick = { AppLogger.clear() },
                         pressedScale = 0.94f,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color.Red.copy(alpha = 0.15f))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFFFF5252).copy(alpha = 0.14f))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
                         Text(
                             text = "Clear",
@@ -180,9 +183,9 @@ fun AppLogsSection(context: Context) {
                     },
                     pressedScale = 0.94f,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(LocalAccentColor.current.copy(alpha = 0.15f))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Text(
                         text = "Copy",
@@ -195,26 +198,26 @@ fun AppLogsSection(context: Context) {
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        // Log content box with fixed height (280.dp) so it embeds smoothly into the parent scrollable list
+        // Theme-safe Log content box (m3SurfaceContainerLow works cleanly in BOTH Light and Dark themes)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(280.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF070A0F))
-                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
-                .padding(8.dp)
+                .clip(RoundedCornerShape(OtoRadii.GroupedOuter))
+                .background(m3SurfaceContainerLow())
+                .border(1.dp, m3SubtleFill(0.14f), RoundedCornerShape(OtoRadii.GroupedOuter))
+                .padding(12.dp)
         ) {
             if (selectedCategory == "LOGCAT") {
                 if (isLoadingLogcat) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Reading process logcat...", color = TerminalGray, fontFamily = TerminalFont, fontSize = 11.sp)
+                        Text("Reading process logcat...", color = m3OnSurfaceVariant(), fontFamily = TerminalFont, fontSize = 11.sp)
                     }
                 } else if (logcatLines.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("No logcat output found.", color = TerminalGray, fontFamily = TerminalFont, fontSize = 11.sp)
+                        Text("No logcat output found.", color = m3OnSurfaceVariant(), fontFamily = TerminalFont, fontSize = 11.sp)
                     }
                 } else {
                     LazyColumn(
@@ -224,7 +227,7 @@ fun AppLogsSection(context: Context) {
                         items(logcatLines) { line ->
                             val color = when {
                                 line.contains(" E/") || line.contains(" E ") -> Color(0xFFFF5252)
-                                line.contains(" W/") || line.contains(" W ") -> Color(0xFFFFD700)
+                                line.contains(" W/") || line.contains(" W ") -> Color(0xFFD97706)
                                 line.contains("Tsrossa") || line.contains("AudioEngine") -> LocalAccentColor.current
                                 else -> m3OnSurface().copy(alpha = 0.85f)
                             }
@@ -241,18 +244,18 @@ fun AppLogsSection(context: Context) {
             } else {
                 if (filteredLogs.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("No log events in '$selectedCategory'.", color = TerminalGray, fontFamily = TerminalFont, fontSize = 11.sp)
+                        Text("No log events in '$selectedCategory'.", color = m3OnSurfaceVariant(), fontFamily = TerminalFont, fontSize = 11.sp)
                     }
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         items(filteredLogs, key = { it.id }) { entry ->
                             val levelColor = when (entry.level) {
                                 "ERR" -> Color(0xFFFF5252)
-                                "WARN" -> Color(0xFFFFD700)
-                                "DEBUG" -> Color(0xFF888888)
+                                "WARN" -> Color(0xFFD97706)
+                                "DEBUG" -> m3OnSurfaceVariant()
                                 else -> LocalAccentColor.current
                             }
                             Column(modifier = Modifier.fillMaxWidth()) {
@@ -262,7 +265,7 @@ fun AppLogsSection(context: Context) {
                                 ) {
                                     Text(
                                         text = entry.timestamp,
-                                        color = TerminalGray,
+                                        color = m3OnSurfaceVariant(),
                                         fontFamily = TerminalFont,
                                         fontSize = 9.sp
                                     )

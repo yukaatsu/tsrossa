@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -19,11 +20,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.yuka.musicplayer.model.FolderBrowserSlice
 import com.yuka.musicplayer.model.Playlist
 import com.yuka.musicplayer.model.ScannedMusicItem
 import com.yuka.musicplayer.model.SortField
 import com.yuka.musicplayer.model.SortOrder
 import com.yuka.musicplayer.model.sortScannedItemsByField
+import com.yuka.musicplayer.ui.views.HomeBentoState
+import com.yuka.musicplayer.ui.views.LibrarySongListEntry
+import com.yuka.musicplayer.ui.views.LibrarySortPresentation
+import com.yuka.musicplayer.ui.views.buildHomeBentoState
 import com.yuka.musicplayer.util.AlbumArtThumbnailCache
 import com.yuka.musicplayer.util.MusicLibraryDatabaseHelper
 import com.yuka.musicplayer.util.MusicScannerHelper
@@ -34,11 +40,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+@Immutable
+internal data class PrecomputedFlatLibrary(
+    val sourceItems: List<ScannedMusicItem>,
+    val sortField: SortField,
+    val entries: List<LibrarySongListEntry>
+)
+
 @Stable
 class LibraryStateHolder(
     initialMusicRootDirectory: File,
     initialIsMusicDirectoryConfigured: Boolean,
-    initialMakeFolderAsPlaylist: Boolean,
     initialLibrarySortField: SortField,
     initialLibrarySortOrder: SortOrder
 ) {
@@ -48,22 +60,19 @@ class LibraryStateHolder(
     var forceFullRescanRequested by mutableStateOf(false)
     var scannedLibraryItems by mutableStateOf<List<ScannedMusicItem>>(emptyList())
     var allPlaylists by mutableStateOf<List<Playlist>>(emptyList())
-    var folderPlaylists by mutableStateOf<List<Playlist>>(emptyList())
     var selectedPlaylistId by mutableStateOf<String?>(null)
-    var makeFolderAsPlaylist by mutableStateOf(initialMakeFolderAsPlaylist)
     var librarySortField by mutableStateOf(initialLibrarySortField)
     var librarySortOrder by mutableStateOf(initialLibrarySortOrder)
+    internal var homeBentoState by mutableStateOf(HomeBentoState.EMPTY)
+    var rootFolderSlice by mutableStateOf<FolderBrowserSlice?>(null)
+    internal var precomputedFlatLibrary by mutableStateOf<PrecomputedFlatLibrary?>(null)
 
     lateinit var triggerFullRescan: () -> Unit
     lateinit var refreshLibrary: () -> Unit
     lateinit var reloadPlaylists: () -> Unit
 
-    val effectivePlaylists: List<Playlist> by androidx.compose.runtime.derivedStateOf {
-        allPlaylists + folderPlaylists
-    }
-
     val selectedPlaylist: Playlist? by androidx.compose.runtime.derivedStateOf {
-        effectivePlaylists.firstOrNull { it.id == selectedPlaylistId } ?: effectivePlaylists.firstOrNull()
+        allPlaylists.firstOrNull { it.id == selectedPlaylistId } ?: allPlaylists.firstOrNull()
     }
 
     val playlistPaths: List<String> by androidx.compose.runtime.derivedStateOf {
@@ -71,7 +80,7 @@ class LibraryStateHolder(
     }
 
     val playlistSet: Set<String> by androidx.compose.runtime.derivedStateOf {
-        effectivePlaylists.flatMap { it.trackPaths }.toSet()
+        allPlaylists.flatMap { it.trackPaths }.toSet()
     }
 
     val scannedItemsMap: Map<String, ScannedMusicItem> by androidx.compose.runtime.derivedStateOf {
@@ -132,10 +141,6 @@ fun rememberLibraryStateHolder(
         }.getOrDefault(SortOrder.ASCENDING)
     }
 
-    val initialMakeFolderAsPlaylist = remember {
-        sharedPref.getBoolean("make_folder_as_playlist", false)
-    }
-
     var libraryRefreshTrigger by remember { mutableIntStateOf(0) }
     var lastKnownDirectoryFingerprint by remember { mutableLongStateOf(0L) }
 
@@ -143,7 +148,6 @@ fun rememberLibraryStateHolder(
         LibraryStateHolder(
             initialMusicRootDirectory = defaultMusicDir,
             initialIsMusicDirectoryConfigured = initialConfigured,
-            initialMakeFolderAsPlaylist = initialMakeFolderAsPlaylist,
             initialLibrarySortField = initialSortField,
             initialLibrarySortOrder = initialSortOrder
         )
@@ -201,21 +205,7 @@ fun rememberLibraryStateHolder(
         }
     }
 
-    // 2. Folder playlists derivation
-    LaunchedEffect(state.makeFolderAsPlaylist, state.musicRootDirectory, state.scannedLibraryItems) {
-        state.folderPlaylists = if (state.makeFolderAsPlaylist) {
-            withContext(Dispatchers.Default) {
-                MusicScannerHelper.buildFolderPlaylists(
-                    rootDir = state.musicRootDirectory,
-                    scannedItems = state.scannedLibraryItems
-                )
-            }
-        } else {
-            emptyList()
-        }
-    }
-
-    // 3. Persist music root directory changes
+    // 2. Persist music root directory changes
     LaunchedEffect(state.musicRootDirectory, state.isMusicDirectoryConfigured) {
         if (state.isMusicDirectoryConfigured) {
             val rootPath = state.musicRootDirectory.absolutePath
@@ -323,7 +313,10 @@ fun rememberLibraryStateHolder(
                         )
                         withContext(Dispatchers.Main) {
                             state.scannedLibraryItems = sortedCached
+                            state.isScanningLibrary = false
                         }
+                        // Defer incremental filesystem rescan so Frame 1, Home Bento, & early scrolling remain 100% stutter-free
+                        kotlinx.coroutines.delay(1800)
                     }
 
                     val scanResult = MusicScannerHelper.scanMusicDirectoryIncremental(
@@ -352,7 +345,45 @@ fun rememberLibraryStateHolder(
         }
     }
 
-    // 7. Thumbnail prewarming
+    // 7. Precompute Home Bento dashboard state in background
+    LaunchedEffect(state.scannedLibraryItems, state.allPlaylists) {
+        val items = state.scannedLibraryItems
+        val playlists = state.allPlaylists
+        val nextBento = withContext(Dispatchers.Default) {
+            buildHomeBentoState(scannedItems = items, playlists = playlists)
+        }
+        state.homeBentoState = nextBento
+    }
+
+    // 8. Precompute Root Folder Browser slice in background so Folders tab opens warm
+    LaunchedEffect(state.musicRootDirectory, state.scannedLibraryItems) {
+        val rootDir = state.musicRootDirectory
+        val items = state.scannedLibraryItems
+        val nextRootSlice = withContext(Dispatchers.Default) {
+            MusicScannerHelper.buildFolderBrowserSliceUnordered(
+                rootDir = rootDir,
+                currentDir = rootDir,
+                scannedItems = items
+            )
+        }
+        state.rootFolderSlice = nextRootSlice
+    }
+
+    // 8b. Precompute flat All-Songs list entries in background so Songs tab opens warm with zero flash
+    LaunchedEffect(state.scannedLibraryItems, state.librarySortField) {
+        val items = state.scannedLibraryItems
+        val sortField = state.librarySortField
+        val entries = withContext(Dispatchers.Default) {
+            LibrarySortPresentation.buildFlatLibraryEntries(items, sortField)
+        }
+        state.precomputedFlatLibrary = PrecomputedFlatLibrary(
+            sourceItems = items,
+            sortField = sortField,
+            entries = entries
+        )
+    }
+
+    // 9. Thumbnail prewarming
     LaunchedEffect(state.scannedLibraryItems) {
         if (state.scannedLibraryItems.isNotEmpty()) {
             AlbumArtThumbnailCache.prewarmLibraryThumbnails(state.scannedLibraryItems)

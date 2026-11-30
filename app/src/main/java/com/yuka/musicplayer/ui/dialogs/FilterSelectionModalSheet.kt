@@ -1,10 +1,10 @@
 package com.yuka.musicplayer.ui.dialogs
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -13,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -22,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.ui.components.*
 import com.yuka.musicplayer.ui.theme.*
+import com.yuka.musicplayer.util.FuzzySearchHelper
 
 @Composable
 fun FilterSelectionModalSheet(
@@ -38,46 +38,33 @@ fun FilterSelectionModalSheet(
         if (searchQuery.isBlank()) {
             options
         } else {
-            val query = searchQuery.trim()
-            options.filter { it.first.contains(query, ignoreCase = true) }
+            FuzzySearchHelper.rankItems(options, searchQuery) { (label, _) ->
+                listOf(FuzzySearchHelper.WeightedField(label, weight = 1.0, allowFuzzy = false))
+            }
         }
     }
 
     CyberBottomSheet(
         visible = visible,
         onDismissRequest = onDismissRequest,
+        maxHeightFraction = 0.75f,
         wrapHeight = false
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 18.dp, vertical = 8.dp)
+        OtoM3ESheetChrome(
+            eyebrow = "FILTER",
+            title = "Filter by $title",
+            description = "${filteredOptions.size} ${if (filteredOptions.size == 1) "option" else "options"} available",
+            modifier = Modifier.fillMaxSize()
         ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Filter: $title",
-                    color = accent,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = ModernSansFont
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Search Bar
+            // Search Bar Pill (48.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(m3SubtleFill(alpha = 0.08f))
-                    .padding(horizontal = 14.dp),
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(m3SurfaceContainerLow())
+                    .border(1.dp, m3SubtleFill(alpha = 0.14f), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 GlyphSearch(color = accent, modifier = Modifier.size(16.dp))
@@ -87,7 +74,7 @@ fun FilterSelectionModalSheet(
                         Text(
                             text = "Search $title...",
                             color = m3OnSurfaceVariant().copy(alpha = 0.65f),
-                            fontSize = 13.sp,
+                            fontSize = 13.5.sp,
                             fontFamily = ModernSansFont
                         )
                     }
@@ -95,9 +82,9 @@ fun FilterSelectionModalSheet(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         modifier = Modifier.fillMaxWidth(),
-                        textStyle = TextStyle(
+                        textStyle = com.yuka.musicplayer.ui.theme.otoInputTextStyle(
                             color = m3OnSurface(),
-                            fontSize = 13.sp,
+                            fontSize = 13.5.sp,
                             fontFamily = ModernSansFont
                         ),
                         singleLine = true,
@@ -118,7 +105,7 @@ fun FilterSelectionModalSheet(
             Spacer(modifier = Modifier.height(10.dp))
 
             if (selectedValue != null) {
-                RetroButton(
+                OtoTonalButton(
                     text = "Clear Filter ($selectedValue)",
                     onClick = {
                         onSelectOption(null)
@@ -133,50 +120,47 @@ fun FilterSelectionModalSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(OtoRadii.GroupedGap)
             ) {
-                items(filteredOptions) { (name, count) ->
+                itemsIndexed(filteredOptions) { index, (name, count) ->
                     val isSelected = name == selectedValue
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (isSelected) accent.copy(alpha = 0.15f) else Color.Transparent
-                            )
-                            .clickable {
-                                onSelectOption(name)
-                                onDismissRequest()
-                            }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    OtoGroupedCard(
+                        position = resolveGroupedPosition(index, filteredOptions.size),
+                        containerColor = if (isSelected) accent.copy(alpha = 0.14f) else m3SurfaceContainerLow(),
+                        onClick = {
+                            onSelectOption(name)
+                            onDismissRequest()
+                        }
                     ) {
-                        Box(
-                            modifier = Modifier.size(22.dp),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Text(
+                                text = name,
+                                color = if (isSelected) accent else m3OnSurface(),
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 14.sp,
+                                fontFamily = ModernSansFont,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "$count",
+                                color = if (isSelected) accent else m3OnSurfaceVariant(),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = ModernSansFont
+                            )
                             if (isSelected) {
+                                Spacer(modifier = Modifier.width(10.dp))
                                 GlyphCheck(color = accent, modifier = Modifier.size(16.dp))
                             }
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = name,
-                            color = if (isSelected) accent else m3OnSurface(),
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 14.sp,
-                            fontFamily = ModernSansFont,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "$count tracks",
-                            color = m3OnSurfaceVariant(),
-                            fontSize = 12.sp,
-                            fontFamily = ModernSansFont
-                        )
                     }
                 }
             }

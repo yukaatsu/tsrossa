@@ -4,13 +4,8 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import com.yuka.musicplayer.audio.AudioPlayerManager
 import com.yuka.musicplayer.ui.app.KewApp
-import com.yuka.musicplayer.ui.theme.KewMobileTheme
 import com.yuka.musicplayer.util.AlbumArtThumbnailCache
 
 class MainActivity : ComponentActivity() {
@@ -25,18 +20,11 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        AudioPlayerManager.initialize(applicationContext)
+        AudioPlayerManager.initializeAsync(applicationContext)
         AlbumArtThumbnailCache.init(applicationContext)
 
         setContent {
-            KewMobileTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = Color.Transparent
-                ) {
-                    KewApp(AudioPlayerManager.audioEngine)
-                }
-            }
+            KewApp(AudioPlayerManager.audioEngine)
         }
     }
 
@@ -45,14 +33,14 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED) {
             android.util.Log.i("MainActivity", "onNewIntent: USB device attached event. Scanning DAC...")
-            AudioPlayerManager.usbAudioController.scanAndRequestPermission()
+            AudioPlayerManager.requestUsbScanAsync(force = true)
         }
     }
 
     override fun onResume() {
         super.onResume()
-        if (AudioPlayerManager.isInitialized && !AudioPlayerManager.isDacConnected) {
-            AudioPlayerManager.usbAudioController.scanAndRequestPermission()
+        if (!AudioPlayerManager.isDacConnected) {
+            AudioPlayerManager.requestUsbScanAsync()
         }
     }
 

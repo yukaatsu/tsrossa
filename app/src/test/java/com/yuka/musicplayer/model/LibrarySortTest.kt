@@ -92,4 +92,44 @@ class LibrarySortTest {
         assertEquals(2018, sorted[0].year)
         assertEquals(2020, sorted[1].year)
     }
+
+    @Test
+    fun testDescendingSortKeepsMissingMetadataLastAndTieBreaksAlphabetically() {
+        val noYearZ = ScannedMusicItem(
+            file = File("/music/z.flac"),
+            isSupported = true,
+            formatLabel = "FLAC",
+            title = "Zebra",
+            year = 0
+        )
+        val a2022 = ScannedMusicItem(
+            file = File("/music/a2022.flac"),
+            isSupported = true,
+            formatLabel = "FLAC",
+            title = "Apple",
+            year = 2022
+        )
+        val b2022 = ScannedMusicItem(
+            file = File("/music/b2022.flac"),
+            isSupported = true,
+            formatLabel = "FLAC",
+            title = "Mango",
+            year = 2022
+        )
+        val c2019 = ScannedMusicItem(
+            file = File("/music/c2019.flac"),
+            isSupported = true,
+            formatLabel = "FLAC",
+            title = "Cherry",
+            year = 2019
+        )
+
+        val sorted = sortScannedItemsByField(
+            listOf(noYearZ, b2022, c2019, a2022),
+            SortField.YEAR,
+            SortOrder.DESCENDING
+        )
+        // Newest first (2022 -> 2019 -> missing last), tied 2022 tracks sorted A-Z!
+        assertEquals(listOf("Apple", "Mango", "Cherry", "Zebra"), sorted.map { it.title })
+    }
 }

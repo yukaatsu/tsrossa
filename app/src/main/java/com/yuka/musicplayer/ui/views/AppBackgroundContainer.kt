@@ -2,7 +2,6 @@ package com.yuka.musicplayer.ui.views
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -10,7 +9,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -26,6 +27,12 @@ import com.yuka.musicplayer.ui.theme.M3LightSurface
 import com.yuka.musicplayer.ui.theme.M3LightSurfaceContainerLowest
 import com.yuka.musicplayer.ui.theme.M3Surface
 import com.yuka.musicplayer.ui.theme.M3SurfaceContainerLowest
+
+@Immutable
+private data class BackdropKey(
+    val mode: String,
+    val artworkBitmap: ImageBitmap?
+)
 
 internal data class ArtworkScrimProfile(
     val topAlpha: Float,
@@ -60,7 +67,6 @@ internal fun resolveArtworkScrimAlphas(isDark: Boolean): ArtworkScrimProfile {
 @Composable
 fun AppBackgroundContainer(
     bgMode: String,
-    wallpaperBitmap: ImageBitmap? = null,
     coverArtBitmap: ImageBitmap? = null,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
@@ -70,29 +76,29 @@ fun AppBackgroundContainer(
 
     val baseSurface by animateColorAsState(
         targetValue = if (isDark) M3Surface else M3LightSurface,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 360, easing = com.yuka.musicplayer.ui.theme.OtoMotion.StandardEmphasized),
         label = "bgBaseSurface"
     )
     val baseLowest by animateColorAsState(
         targetValue = if (isDark) M3SurfaceContainerLowest else M3LightSurfaceContainerLowest,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 360, easing = com.yuka.musicplayer.ui.theme.OtoMotion.StandardEmphasized),
         label = "bgBaseLowest"
     )
     val oledOrLightColor by animateColorAsState(
         targetValue = if (isDark) Color.Black else M3LightSurface,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 360, easing = com.yuka.musicplayer.ui.theme.OtoMotion.StandardEmphasized),
         label = "bgOledOrLight"
     )
     // Neutral obsidian / pure white scrim base for Album Artwork so cover hues are never
     // shifted toward M3Surface's violet tint or polluted by Tonal M3 accent overlays.
     val artworkScrimEdge by animateColorAsState(
         targetValue = if (isDark) Color(0xFF07070A) else Color(0xFFFFFFFF),
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 360, easing = com.yuka.musicplayer.ui.theme.OtoMotion.StandardEmphasized),
         label = "artworkScrimEdge"
     )
     val artworkScrimMid by animateColorAsState(
         targetValue = if (isDark) Color(0xFF0A0A0E) else Color(0xFFF8F8FC),
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 360, easing = com.yuka.musicplayer.ui.theme.OtoMotion.StandardEmphasized),
         label = "artworkScrimMid"
     )
 
@@ -104,10 +110,11 @@ fun AppBackgroundContainer(
     val currentArtworkScrimMid by rememberUpdatedState(artworkScrimMid)
     val currentIsDark by rememberUpdatedState(isDark)
 
+    val backdropKey = remember(bgMode, coverArtBitmap) { BackdropKey(bgMode, coverArtBitmap) }
     Box(modifier = modifier.fillMaxSize()) {
         Crossfade(
-            targetState = Pair(bgMode, coverArtBitmap),
-            animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+            targetState = backdropKey,
+            animationSpec = tween(durationMillis = 550, easing = com.yuka.musicplayer.ui.theme.OtoMotion.StandardEmphasized),
             label = "appBgCanvasCrossfade"
         ) { (mode, artworkBitmap) ->
             Box(modifier = Modifier.fillMaxSize()) {
@@ -118,12 +125,12 @@ fun AppBackgroundContainer(
                             bitmap = artworkBitmap,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+                            filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    scaleX = 1.08f
-                                    scaleY = 1.08f
+                                    scaleX = 1.30f
+                                    scaleY = 1.30f
                                 }
                         )
 

@@ -1,6 +1,9 @@
 # ==========================================
-# Dokumen Internal, Audit & Catatan Pengembang
+# Dokumen Internal, Audit, Blueprint & Catatan
 # ==========================================
+AUDIT/
+BLUEPRINT/
+PLANNING/
 AUDIT-PLANNING/
 AUDIT-ANALISA/
 PLANNING-EKSEKUSI/
@@ -11,48 +14,94 @@ feature-del-req.md
 list.md
 test-bug.md
 bug-note*.md
+bug-newfeature-delfeature*.md
 *.tmp
+*.bak
 
 # ==========================================
-# Tool AI, Brain & Graphify Cache
+# Reverse Engineering, Tool AI & Graphify Cache
 # ==========================================
 graphify-out/
 .graphifyignore
 .superpowers/
+.claude/
+.gemini/
+rea-out/
+apktool-out/
+jadx-out/
+*.jadx.kts
 
 # ==========================================
-# File Konfigurasi Lokal & Kredensial Pribadi
+# File Konfigurasi Lokal, Secret & Signing
 # ==========================================
 local.properties
+keystore.properties
+signing.properties
+google-services.json
+.env
+.env.*
 *.keystore
 *.jks
+*.p12
+*.pem
 
 # ==========================================
-# Android & CMake Build Artifacts (Biner)
+# Paket Android, Biner & Build Artifacts
 # ==========================================
 build/
+**/build/
 app/build/
 app/src/main/cpp/build/
 .cxx/
-app/.cxx/
+**/.cxx/
 .externalNativeBuild/
 captures/
 release/
+out/
 *.apk
+*.ap_
+*.apks
+*.xapk
 *.aab
+*.dex
+*.odex
+*.vdex
+*.so
+*.a
+*.o
+*.obj
+*.dylib
+dsp_pipeline_host_test
 compile_commands.json
+CMakeLists.txt.user
 
 # ==========================================
-# Android Studio, Gradle & IDE Cache
+# Gradle Wrapper Exceptions (WAJIB ikut di-push)
+# ==========================================
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+
+# ==========================================
+# Android Studio, Gradle, Kotlin & IDE Cache
 # ==========================================
 .gradle/
+**/.gradle/
+.kotlin/
+**/.kotlin/
 *.iml
 .idea/
 .vscode/
+.fleet/
+*.hprof
+*.log
+hs_err_pid*.log
+replay_pid*.log
 
 # ==========================================
 # Sampah Sistem Operasi
 # ==========================================
 .DS_Store
 **/.DS_Store
+._*
 Thumbs.db
+Desktop.ini

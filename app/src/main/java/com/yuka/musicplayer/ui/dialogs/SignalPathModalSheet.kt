@@ -62,6 +62,9 @@ import com.yuka.musicplayer.ui.components.GlyphUsbDac
 import com.yuka.musicplayer.ui.components.GlyphVolume
 import com.yuka.musicplayer.ui.components.GlyphVolumeMute
 import com.yuka.musicplayer.ui.components.GlyphWarning
+import com.yuka.musicplayer.ui.components.OtoCastEqBars
+import com.yuka.musicplayer.ui.components.OtoGroupedCard
+import com.yuka.musicplayer.ui.components.OtoTonalButton
 import com.yuka.musicplayer.ui.components.TactileBox
 import com.yuka.musicplayer.ui.components.resolveSignalPathAccentColor
 import com.yuka.musicplayer.ui.diagnostics.ConnectedDacIdentity
@@ -77,9 +80,11 @@ import com.yuka.musicplayer.ui.diagnostics.formatUsbBufferProfileLabel
 import com.yuka.musicplayer.ui.diagnostics.resolveSignalPathStatus
 import com.yuka.musicplayer.ui.theme.AudiophileAmber
 import com.yuka.musicplayer.ui.theme.AudiophileCyan
+import com.yuka.musicplayer.ui.theme.GroupedCardPosition
 import com.yuka.musicplayer.ui.theme.LocalIsDarkTheme
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.TerminalFont
+import com.yuka.musicplayer.ui.theme.OtoRadii
+import com.yuka.musicplayer.ui.theme.OtoMonoFont
 import com.yuka.musicplayer.ui.theme.m3GlassBorder
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
@@ -117,6 +122,7 @@ fun SignalPathModalSheet(
     usbBufferProfile: Int,
     onOpenVolumeModal: () -> Unit,
     onInspectRawLogs: () -> Unit,
+    onTriggerDacWarmup: () -> Unit = {},
     onDismissRequest: () -> Unit
 ) {
     val liveSnapshotState = remember { mutableStateOf<LiveSignalPathSnapshot?>(null) }
@@ -150,8 +156,7 @@ fun SignalPathModalSheet(
     CyberBottomSheet(
         visible = visible,
         onDismissRequest = onDismissRequest,
-        maxHeightFraction = 0.88f,
-        maxWidth = 440.dp
+        maxHeightFraction = 0.88f
     ) {
         if (track == null) {
             Box(
@@ -188,6 +193,19 @@ fun SignalPathModalSheet(
                     fallbackHwActive = isHardwareVolumeActive,
                     snapshotProvider = snapshotProvider,
                     hasLiveSnapshotProvider = hasLiveSnapshotProvider
+                )
+
+                // Oto cast_body_controller.xml Hero Output Device Card with OtoCastEqBars
+                SignalPathCastHeroCard(
+                    track = track,
+                    dacIdentity = dacIdentity,
+                    telemetry = telemetry,
+                    isDacConnected = isDacConnected,
+                    isPlaying = isPlaying,
+                    fallbackHwActive = isHardwareVolumeActive,
+                    snapshotProvider = snapshotProvider,
+                    hasLiveSnapshotProvider = hasLiveSnapshotProvider,
+                    onTriggerDacWarmup = onTriggerDacWarmup
                 )
 
                 // Node 1 — Source (Audio Info)
@@ -274,38 +292,22 @@ fun SignalPathModalSheet(
                     hasLiveSnapshotProvider = hasLiveSnapshotProvider
                 )
 
-                // Lightweight Footer Action -> Jump to System Logs / Raw Audit
+                // Footer Action -> Jump to System Logs / Raw Audit
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 2.dp, bottom = 8.dp),
+                        .padding(top = 4.dp, bottom = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    TactileBox(
+                    OtoTonalButton(
+                        text = "Inspect Raw Logs",
                         onClick = onInspectRawLogs,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(m3SurfaceContainer())
-                            .border(1.dp, m3GlassBorder(), RoundedCornerShape(50))
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            GlyphInfo(
-                                color = m3OnSurfaceVariant(),
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = "Inspect Raw Logs",
-                                color = m3OnSurfaceVariant(),
-                                fontFamily = ModernSansFont,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
+                        height = 42.dp,
+                        leadingIcon = {
+                            GlyphInfo(color = m3OnSurfaceVariant(), modifier = Modifier.size(16.dp))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
@@ -411,11 +413,136 @@ private fun SignalPathHeader(
             Text(
                 text = pillLabel,
                 color = statusColor,
-                fontFamily = TerminalFont,
+                fontFamily = OtoMonoFont,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.4.sp
             )
+        }
+    }
+}
+
+/**
+ * Oto cast_body_controller.xml inspired Hero Output Route Card with animated OtoCastEqBars.
+ * Isolated leaf composable so 10 Hz snapshot polling only recomposes this card.
+ */
+@Composable
+private fun SignalPathCastHeroCard(
+    track: TrackInfo,
+    dacIdentity: ConnectedDacIdentity,
+    telemetry: DacTelemetryState,
+    isDacConnected: Boolean,
+    isPlaying: Boolean,
+    fallbackHwActive: Boolean,
+    snapshotProvider: () -> LiveSignalPathSnapshot,
+    hasLiveSnapshotProvider: () -> Boolean,
+    onTriggerDacWarmup: () -> Unit = {}
+) {
+    val snap = snapshotProvider()
+    val hasLive = hasLiveSnapshotProvider()
+    val status = rememberPathStatus(
+        track = track,
+        telemetry = telemetry,
+        isDacConnected = isDacConnected,
+        isPlaying = isPlaying,
+        fallbackHwActive = fallbackHwActive,
+        snapshot = snap,
+        hasLiveSnapshot = hasLive
+    )
+    val statusColor = resolveSignalPathAccentColor(status)
+    val routeTitle = if (isDacConnected) dacIdentity.displayName.ifBlank { "External USB DAC" } else "Internal Audio Output"
+    val srcSr = if (isDacConnected && telemetry.sourceSampleRate > 0) telemetry.sourceSampleRate else track.sampleRateHz
+    val outSr = if (isDacConnected && telemetry.outputSampleRate > 0) telemetry.outputSampleRate else srcSr
+    val routeSub = if (isDacConnected) {
+        "${formatSampleRateKhz(srcSr)} -> ${formatSampleRateKhz(outSr)}"
+    } else {
+        "Connect a USB DAC for direct UAC2 output"
+    }
+
+    OtoGroupedCard(
+        position = GroupedCardPosition.SINGLE,
+        containerColor = statusColor.copy(alpha = 0.11f).compositeOver(m3SurfaceContainerLow())
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(statusColor.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                GlyphUsbDac(color = statusColor, modifier = Modifier.size(22.dp))
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = routeTitle,
+                    color = m3OnSurface(),
+                    fontFamily = ModernSansFont,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = routeSub,
+                    color = if (isDacConnected) statusColor else m3OnSurfaceVariant(),
+                    fontFamily = OtoMonoFont,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            OtoCastEqBars(
+                isPlaying = isPlaying && isDacConnected,
+                color = statusColor
+            )
+        }
+        if (isDacConnected) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Hardware Pre-Conditioning",
+                    color = m3OnSurfaceVariant(),
+                    fontFamily = OtoMonoFont,
+                    fontSize = 10.5.sp
+                )
+                TactileBox(
+                    onClick = onTriggerDacWarmup,
+                    pressedScale = 0.94f,
+                    modifier = Modifier
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(statusColor.copy(alpha = 0.18f))
+                        .padding(horizontal = 12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        GlyphSignalPulse(color = statusColor, modifier = Modifier.size(13.dp))
+                        Text(
+                            text = "Warm Up DAC",
+                            color = statusColor,
+                            fontFamily = ModernSansFont,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -450,14 +577,14 @@ private fun SignalPathSourceNode(
         Text(
             text = "${track.codec.uppercase()} • ${channels}ch • $bitrateText",
             color = m3OnSurface(),
-            fontFamily = TerminalFont,
+            fontFamily = OtoMonoFont,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium
         )
         Text(
             text = "${formatSampleRateKhz(srcSr)} • $bitDepthLabel",
             color = m3OnSurfaceVariant(),
-            fontFamily = TerminalFont,
+            fontFamily = OtoMonoFont,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium
         )
@@ -521,14 +648,14 @@ private fun SignalPathDecoderNode(
         Text(
             text = "Decoder: $decoderName",
             color = m3OnSurface(),
-            fontFamily = TerminalFont,
+            fontFamily = OtoMonoFont,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium
         )
         Text(
             text = "64 MB Sliding PCM Ring Buffer • ISO DMA: $dmaDetail",
             color = m3OnSurfaceVariant(),
-            fontFamily = TerminalFont,
+            fontFamily = OtoMonoFont,
             fontSize = 11.sp
         )
         if (isDacConnected) {
@@ -560,7 +687,7 @@ private fun SignalPathDecoderNode(
 private fun SignalPathDisconnectedCard() {
     val warnColor = resolveSignalPathAccentColor(SignalPathStatus.WARNING)
     SignalPathNodeCard(
-        title = "USB DAC Disconnected",
+        title = "No USB DAC Connected",
         titleColor = warnColor,
         icon = { GlyphWarning(color = warnColor, modifier = Modifier.size(20.dp)) },
         connectorActive = false,
@@ -569,7 +696,7 @@ private fun SignalPathDisconnectedCard() {
         accentTint = warnColor.copy(alpha = 0.08f)
     ) {
         Text(
-            text = "Connect an external USB DAC for Exclusive Direct USB playback. Tsrossa bypasses Android AudioFlinger with zero OS mixing.",
+            text = "Plug in a USB DAC to start playback and inspect your audio signal path.",
             color = m3OnSurfaceVariant(),
             fontFamily = ModernSansFont,
             fontSize = 12.sp,
@@ -611,14 +738,14 @@ private fun SignalPathProcessingSection(
                 Text(
                     text = "0.0 dBFS Unity • Zero Float Conversion • No Dither",
                     color = m3OnSurface(),
-                    fontFamily = TerminalFont,
+                    fontFamily = OtoMonoFont,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium
                 )
                 Text(
                     text = "SRC: 0% (Native Rate)",
                     color = green,
-                    fontFamily = TerminalFont,
+                    fontFamily = OtoMonoFont,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -626,7 +753,7 @@ private fun SignalPathProcessingSection(
                     Text(
                         text = "PEQ: Flat True-Bypass (All Bands 0.0 dB)",
                         color = m3OnSurfaceVariant(),
-                        fontFamily = TerminalFont,
+                        fontFamily = OtoMonoFont,
                         fontSize = 10.5.sp
                     )
                 }
@@ -634,7 +761,7 @@ private fun SignalPathProcessingSection(
                     Text(
                         text = "Dynamics: Neutral True-Bypass (1.0:1 / 0.0 dB)",
                         color = m3OnSurfaceVariant(),
-                        fontFamily = TerminalFont,
+                        fontFamily = OtoMonoFont,
                         fontSize = 10.5.sp
                     )
                 }
@@ -654,20 +781,20 @@ private fun SignalPathProcessingSection(
                 Text(
                     text = "Residual Trim: ${formatDbReadout(snap.dspGainDb)} • 15 ms Linear Ramp",
                     color = m3OnSurface(),
-                    fontFamily = TerminalFont,
+                    fontFamily = OtoMonoFont,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium
                 )
                 Text(
                     text = "SplitMix64 8-Ch TPDF Dither • std::llrint",
                     color = m3OnSurfaceVariant(),
-                    fontFamily = TerminalFont,
+                    fontFamily = OtoMonoFont,
                     fontSize = 11.sp
                 )
                 Text(
                     text = "PEQ & Dynamics: Bypassed (Hardware UAC Mode)",
                     color = m3OnSurfaceVariant(),
-                    fontFamily = TerminalFont,
+                    fontFamily = OtoMonoFont,
                     fontSize = 10.5.sp
                 )
             }
@@ -693,21 +820,21 @@ private fun SignalPathProcessingSection(
                         Text(
                             text = "$activeBandCount/10 Bands Active • Preset: $presetName",
                             color = m3OnSurface(),
-                            fontFamily = TerminalFont,
+                            fontFamily = OtoMonoFont,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
                             text = "Preamp: ${formatDbReadout(peqConfig.effectivePreampDb)} ($preampMode) • 64-bit RBJ TDF-II",
                             color = m3OnSurfaceVariant(),
-                            fontFamily = TerminalFont,
+                            fontFamily = OtoMonoFont,
                             fontSize = 11.sp
                         )
                     } else {
                         Text(
                             text = "Enabled — True Bypass (All Bands 0.0 dB)",
                             color = m3OnSurfaceVariant(),
-                            fontFamily = TerminalFont,
+                            fontFamily = OtoMonoFont,
                             fontSize = 11.5.sp
                         )
                     }
@@ -778,7 +905,7 @@ private fun SignalPathProcessingSection(
                             Text(
                                 text = regions.joinToString(" • "),
                                 color = m3OnSurface(),
-                                fontFamily = TerminalFont,
+                                fontFamily = OtoMonoFont,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -787,14 +914,14 @@ private fun SignalPathProcessingSection(
                         Text(
                             text = "$detectorLabel Detector • Makeup: ${formatDbReadout(clamped.makeupGainDb)}",
                             color = m3OnSurfaceVariant(),
-                            fontFamily = TerminalFont,
+                            fontFamily = OtoMonoFont,
                             fontSize = 11.sp
                         )
                     } else {
                         Text(
                             text = "Enabled — True Bypass (Neutral Ratios)",
                             color = m3OnSurfaceVariant(),
-                            fontFamily = TerminalFont,
+                            fontFamily = OtoMonoFont,
                             fontSize = 11.5.sp
                         )
                     }
@@ -821,7 +948,7 @@ private fun SignalPathProcessingSection(
                     Text(
                         text = limiterLine,
                         color = m3OnSurface(),
-                        fontFamily = TerminalFont,
+                        fontFamily = OtoMonoFont,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -829,7 +956,7 @@ private fun SignalPathProcessingSection(
                     Text(
                         text = "64-Bit IEEE-754 Float Stage • 15 ms Linear Volume Ramp",
                         color = m3OnSurface(),
-                        fontFamily = TerminalFont,
+                        fontFamily = OtoMonoFont,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -837,7 +964,7 @@ private fun SignalPathProcessingSection(
                 Text(
                     text = "SplitMix64 8-Ch TPDF Dither (64-Frame Silence Gate) • std::llrint",
                     color = m3OnSurfaceVariant(),
-                    fontFamily = TerminalFont,
+                    fontFamily = OtoMonoFont,
                     fontSize = 11.sp
                 )
             }
@@ -907,7 +1034,7 @@ private fun SignalPathVolumeNode(
         Text(
             text = "Master: $pct% ($targetDbStr)",
             color = m3OnSurface(),
-            fontFamily = TerminalFont,
+            fontFamily = OtoMonoFont,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium
         )
@@ -917,7 +1044,7 @@ private fun SignalPathVolumeNode(
             Text(
                 text = "HW DAC: ${formatDbReadout(snap.appliedHwDb)} (Step $stepText) • DSP Trim: $trimText",
                 color = amber,
-                fontFamily = TerminalFont,
+                fontFamily = OtoMonoFont,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -931,7 +1058,7 @@ private fun SignalPathVolumeNode(
             Text(
                 text = "$hwLockStr • $dspLine",
                 color = if (snap.bitPerfectDirectPass) green else cyan,
-                fontFamily = TerminalFont,
+                fontFamily = OtoMonoFont,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -940,14 +1067,14 @@ private fun SignalPathVolumeNode(
             Text(
                 text = "Notice: Hardware AudioControl interface locked by Android OS — routed via 64-bit DSP.",
                 color = warn,
-                fontFamily = TerminalFont,
+                fontFamily = OtoMonoFont,
                 fontSize = 10.5.sp
             )
         } else if (telemetry.isForceSoftwareVolume && !hwActive) {
             Text(
                 text = "Notice: DAC lacks UAC Feature Unit — active via 64-bit Software DSP.",
                 color = m3OnSurfaceVariant(),
-                fontFamily = TerminalFont,
+                fontFamily = OtoMonoFont,
                 fontSize = 10.5.sp
             )
         }
@@ -1006,14 +1133,14 @@ private fun SignalPathTransportNode(
         Text(
             text = "Direct Kernel USB (usbfs / libusb) • Exclusive Mode$ifaceSuffix",
             color = m3OnSurface(),
-            fontFamily = TerminalFont,
+            fontFamily = OtoMonoFont,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium
         )
         Text(
             text = "UAC v${telemetry.uacVersion.coerceAtLeast(1)} • $transferMode",
             color = m3OnSurfaceVariant(),
-            fontFamily = TerminalFont,
+            fontFamily = OtoMonoFont,
             fontSize = 11.sp
         )
         Text(
@@ -1023,7 +1150,7 @@ private fun SignalPathTransportNode(
             } else {
                 m3OnSurfaceVariant()
             },
-            fontFamily = TerminalFont,
+            fontFamily = OtoMonoFont,
             fontSize = 11.sp
         )
     }
@@ -1074,7 +1201,7 @@ private fun SignalPathOutputDeviceNode(
         Text(
             text = "${formatSampleRateKhz(telemetry.outputSampleRate)} • $bitText",
             color = m3OnSurfaceVariant(),
-            fontFamily = TerminalFont,
+            fontFamily = OtoMonoFont,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium
         )
@@ -1163,9 +1290,9 @@ private fun SignalPathBottomSummaryCards(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(OtoRadii.GroupedOuter))
                 .background(leftBg)
-                .border(1.dp, leftBorder, RoundedCornerShape(16.dp))
+                .border(1.dp, leftBorder, RoundedCornerShape(OtoRadii.GroupedOuter))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -1177,7 +1304,7 @@ private fun SignalPathBottomSummaryCards(
                 Text(
                     text = "SIGNAL PATH",
                     color = m3OnSurfaceVariant(),
-                    fontFamily = TerminalFont,
+                    fontFamily = OtoMonoFont,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -1194,7 +1321,7 @@ private fun SignalPathBottomSummaryCards(
             Text(
                 text = leftSub,
                 color = m3OnSurfaceVariant(),
-                fontFamily = TerminalFont,
+                fontFamily = OtoMonoFont,
                 fontSize = 10.5.sp
             )
         }
@@ -1203,9 +1330,9 @@ private fun SignalPathBottomSummaryCards(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(OtoRadii.GroupedOuter))
                 .background(containerHigh)
-                .border(1.dp, m3GlassBorder(), RoundedCornerShape(16.dp))
+                .border(1.dp, m3GlassBorder(), RoundedCornerShape(OtoRadii.GroupedOuter))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -1217,7 +1344,7 @@ private fun SignalPathBottomSummaryCards(
                 Text(
                     text = "ACTIVE DSP",
                     color = m3OnSurfaceVariant(),
-                    fontFamily = TerminalFont,
+                    fontFamily = OtoMonoFont,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -1234,7 +1361,7 @@ private fun SignalPathBottomSummaryCards(
             Text(
                 text = rightSub,
                 color = m3OnSurfaceVariant(),
-                fontFamily = TerminalFont,
+                fontFamily = OtoMonoFont,
                 fontSize = 10.5.sp
             )
         }
@@ -1322,13 +1449,13 @@ private fun SignalPathNodeCard(
 
         Spacer(modifier = Modifier.width(8.dp))
 
-        // Right Node Card
+        // Right Node Card (Oto 20.dp GroupedOuter)
         Column(
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(OtoRadii.GroupedOuter))
                 .background(cardBg)
-                .border(1.dp, m3GlassBorder(), RoundedCornerShape(18.dp))
+                .border(1.dp, m3GlassBorder(), RoundedCornerShape(OtoRadii.GroupedOuter))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
@@ -1380,7 +1507,7 @@ private fun MicroStatusChip(
         Text(
             text = label,
             color = if (highlighted) accentColor else m3OnSurfaceVariant(),
-            fontFamily = TerminalFont,
+            fontFamily = OtoMonoFont,
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Medium
         )

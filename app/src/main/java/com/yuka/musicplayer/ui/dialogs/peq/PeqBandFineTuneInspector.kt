@@ -33,7 +33,7 @@ import com.yuka.musicplayer.audio.PeqBand
 import com.yuka.musicplayer.audio.PeqFilterType
 import com.yuka.musicplayer.ui.components.GlyphRefresh
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.TerminalFont
+import com.yuka.musicplayer.ui.theme.OtoMonoFont
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
 import com.yuka.musicplayer.ui.theme.m3SurfaceContainerHigh
@@ -203,7 +203,7 @@ internal fun PeqBandFineTuneInspector(
                     text = String.format(Locale.US, "Gain: %+.1f dB", band.gainDb),
                     color = if (isEnabled) onSurfaceColor else disabledGrey,
                     fontSize = 12.5.sp,
-                    fontFamily = TerminalFont,
+                    fontFamily = OtoMonoFont,
                     fontWeight = FontWeight.Bold
                 )
 
@@ -267,7 +267,7 @@ internal fun PeqBandFineTuneInspector(
                     text = formatFullFreq(band.freqHz),
                     color = if (isEnabled) onSurfaceColor else disabledGrey,
                     fontSize = 12.sp,
-                    fontFamily = TerminalFont,
+                    fontFamily = OtoMonoFont,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -346,7 +346,7 @@ internal fun PeqBandFineTuneInspector(
                     text = String.format(Locale.US, "Q: %.2f • %s", band.q, qDesc),
                     color = if (isEnabled) onSurfaceColor else disabledGrey,
                     fontSize = 11.5.sp,
-                    fontFamily = TerminalFont,
+                    fontFamily = OtoMonoFont,
                     fontWeight = FontWeight.SemiBold
                 )
             }
