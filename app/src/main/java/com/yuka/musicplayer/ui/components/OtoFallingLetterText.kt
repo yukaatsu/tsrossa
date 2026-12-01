@@ -35,6 +35,7 @@ fun OtoFallingLetterTitle(
     color: Color,
     fontSize: TextUnit = 28.sp,
     textAlign: TextAlign = TextAlign.Start,
+    isSurfaceActive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     AnimatedContent(
@@ -65,11 +66,17 @@ fun OtoFallingLetterTitle(
             maxLines = 1,
             modifier = Modifier
                 .fillMaxWidth()
-                .basicMarquee(
-                    iterations = Int.MAX_VALUE,
-                    delayMillis = 1500,
-                    velocity = 28.dp,
-                    spacing = MarqueeSpacing(36.dp)
+                .then(
+                    if (isSurfaceActive) {
+                        Modifier.basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            delayMillis = 1500,
+                            velocity = 28.dp,
+                            spacing = MarqueeSpacing(36.dp)
+                        )
+                    } else {
+                        Modifier
+                    }
                 )
         )
     }

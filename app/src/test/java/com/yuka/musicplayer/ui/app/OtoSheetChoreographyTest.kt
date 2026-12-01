@@ -1,6 +1,5 @@
 package com.yuka.musicplayer.ui.app
 
-import com.yuka.musicplayer.ui.theme.NowPlayingStyle
 import com.yuka.musicplayer.ui.views.player.NowPlayingLayoutMetrics
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -115,7 +114,7 @@ class OtoSheetChoreographyTest {
     }
 
     @Test
-    fun computeSheetSurfaceBlend_andEstimateHeroBoundsForStyle_stayAlignedAcrossThemes() {
+    fun computeSheetSurfaceBlend_andEstimateHeroBounds_stayAligned() {
         assertEquals(0f, OtoSheetChoreography.computeSheetSurfaceBlend(0f), 1e-4f)
         assertEquals(0.5f, OtoSheetChoreography.computeSheetSurfaceBlend(0.125f), 1e-4f)
         assertEquals(1f, OtoSheetChoreography.computeSheetSurfaceBlend(0.25f), 1e-4f)
@@ -124,18 +123,15 @@ class OtoSheetChoreographyTest {
         val density = 3f
         val sheetWidthDp = 412f
         val sheetHeightDp = 915f
-        NowPlayingStyle.values().forEach { style ->
-            val expectedSpec = NowPlayingLayoutMetrics.computeHeroArtSpec(sheetWidthDp, sheetHeightDp, style)
-            val bounds = OtoSheetChoreography.estimateHeroBoundsForStyle(
-                sheetWidthPx = sheetWidthDp * density,
-                sheetHeightPx = sheetHeightDp * density,
-                statusBarTopPx = 36f * density,
-                density = density,
-                style = style
-            )
-            assertEquals(expectedSpec.sizeDp * density, bounds.size, 0.5f)
-            assertEquals(expectedSpec.cornerRadiusDp * density, bounds.cornerRadiusPx, 0.5f)
-        }
+        val expectedSpec = NowPlayingLayoutMetrics.computeHeroArtSpec(sheetWidthDp, sheetHeightDp)
+        val bounds = OtoSheetChoreography.estimateHeroBounds(
+            sheetWidthPx = sheetWidthDp * density,
+            sheetHeightPx = sheetHeightDp * density,
+            statusBarTopPx = 36f * density,
+            density = density
+        )
+        assertEquals(expectedSpec.sizeDp * density, bounds.size, 0.5f)
+        assertEquals(expectedSpec.cornerRadiusDp * density, bounds.cornerRadiusPx, 0.5f)
     }
 
     @Test
@@ -286,5 +282,72 @@ class OtoSheetChoreographyTest {
 
         val midMeta = OtoSheetChoreography.computeMorphMetaFrame(0.5f, miniMeta, heroMeta)
         assertEquals((36f + 1260f) * 0.5f, midMeta.top, 0.5f)
+    }
+
+    @Test
+    fun computeCollisionSafeMorphMetaTop_avoidsArtOverlapAndMatchesEndpoints() {
+        val density = 3f
+        val miniArt = MorphRect(left = 10f * density, top = 10.75f * density, size = 42.5f * density, cornerRadiusPx = 10f * density)
+        val heroArt = MorphRect(left = 38.5f * density, top = 153f * density, size = 335f * density, cornerRadiusPx = 24f * density)
+        val miniMeta = MorphMetaRect(left = 62.5f * density, top = 13f * density, width = 169f * density, height = 38f * density, 14.5f, 12f, false)
+        val heroMeta = MorphMetaRect(left = 28f * density, top = 530f * density, width = 310f * density, height = 48f * density, 21.5f, 13.5f, false)
+        val clearancePx = 12f * density
+
+        val startTop = OtoSheetChoreography.computeCollisionSafeMorphMetaTop(
+            p = 0f,
+            miniMeta = miniMeta,
+            heroMeta = heroMeta,
+            artFrame = OtoSheetChoreography.computeMorphArtworkFrame(0f, miniArt, heroArt),
+            heroArtSizePx = heroArt.size,
+            clearancePx = clearancePx
+        )
+        assertEquals(miniMeta.top, startTop, 1e-3f)
+
+        val endTop = OtoSheetChoreography.computeCollisionSafeMorphMetaTop(
+            p = 1f,
+            miniMeta = miniMeta,
+            heroMeta = heroMeta,
+            artFrame = OtoSheetChoreography.computeMorphArtworkFrame(1f, miniArt, heroArt),
+            heroArtSizePx = heroArt.size,
+            clearancePx = clearancePx
+        )
+        assertEquals(heroMeta.top, endTop, 1e-3f)
+
+        listOf(0.10f, 0.20f, 0.30f, 0.45f).forEach { p ->
+            val artFrame = OtoSheetChoreography.computeMorphArtworkFrame(p, miniArt, heroArt)
+            val artBottom = artFrame.centerY + (heroArt.size * artFrame.scale * 0.5f)
+            val safeTop = OtoSheetChoreography.computeCollisionSafeMorphMetaTop(
+                p = p,
+                miniMeta = miniMeta,
+                heroMeta = heroMeta,
+                artFrame = artFrame,
+                heroArtSizePx = heroArt.size,
+                clearancePx = clearancePx
+            )
+            assertTrue(
+                "Metadata crossed into artwork at p=$p: safeTop=$safeTop < artBottom=$artBottom",
+                safeTop >= artBottom - 0.5f
+            )
+        }
+    }
+
+    @Test
+    fun tapSheetEasing_isMonotonicAndNotOverlyFrontLoaded() {
+        val easing = OtoSheetChoreography.TapSheetEasing
+        assertEquals(0f, easing.transform(0f), 1e-4f)
+        assertEquals(1f, easing.transform(1f), 1e-4f)
+        assertTrue(
+            "TapSheetEasing jumped too far early at t=0.15: ${easing.transform(0.15f)}",
+            easing.transform(0.15f) < 0.60f &&
+                easing.transform(0.15f) < com.yuka.musicplayer.ui.theme.OtoMotion.EmphasizedDecelerate.transform(0.15f)
+        )
+
+        var prev = 0f
+        for (i in 1..20) {
+            val t = i / 20f
+            val cur = easing.transform(t)
+            assertTrue("TapSheetEasing decreased at t=$t: prev=$prev -> cur=$cur", cur >= prev - 1e-4f)
+            prev = cur
+        }
     }
 }

@@ -1,6 +1,9 @@
 package com.yuka.musicplayer.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import com.yuka.musicplayer.ui.app.normalizeBgMode
+import com.yuka.musicplayer.ui.views.resolveAdaptiveTintColor
+import com.yuka.musicplayer.util.ColorContrastHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,28 +21,42 @@ class ThemeTest {
     }
 
     @Test
-    fun testArtworkBackgroundModeRetainsTonalAccentAndAlphas() {
-        val accent = Color(0xFF00E5FF)
+    fun testUnifiedTonalM3SurfacesRetainExpectedAlphasAcrossLightAndDark() {
+        val accent = Color(0xFF8FB8E8)
 
-        val artworkBase = computeRawM3SurfaceBase("ARTWORK", accent, isDark = true)
-        val signatureBase = computeRawM3SurfaceBase("SIGNATURE", accent, isDark = true)
-        assertEquals("ARTWORK base surface should retain standard alpha 0.65f", 0.65f, artworkBase.alpha, 0.01f)
-        assertEquals(signatureBase.alpha, artworkBase.alpha, 0.001f)
-        assertTrue("ARTWORK base should carry stronger accent tint than SIGNATURE", artworkBase.blue > signatureBase.blue)
+        val darkBase = computeRawM3SurfaceBase(accent, isDark = true)
+        val darkLow = computeRawM3SurfaceContainerLow(accent, isDark = true)
+        val darkMid = computeRawM3SurfaceContainer(accent, isDark = true)
+        val darkHigh = computeRawM3SurfaceContainerHigh(accent, isDark = true)
 
-        val artworkLow = computeRawM3SurfaceContainerLow("ARTWORK", accent, isDark = true)
-        val signatureLow = computeRawM3SurfaceContainerLow("SIGNATURE", accent, isDark = true)
-        assertEquals("ARTWORK containerLow should retain standard alpha 0.68f", 0.68f, artworkLow.alpha, 0.01f)
-        assertEquals(signatureLow.alpha, artworkLow.alpha, 0.001f)
+        assertEquals(0.65f, darkBase.alpha, 0.01f)
+        assertEquals(0.68f, darkLow.alpha, 0.01f)
+        assertEquals(0.72f, darkMid.alpha, 0.01f)
+        assertEquals(0.76f, darkHigh.alpha, 0.01f)
 
-        val artworkMid = computeRawM3SurfaceContainer("ARTWORK", accent, isDark = true)
-        val signatureMid = computeRawM3SurfaceContainer("SIGNATURE", accent, isDark = true)
-        assertEquals("ARTWORK container should retain standard alpha 0.72f", 0.72f, artworkMid.alpha, 0.01f)
-        assertEquals(signatureMid.alpha, artworkMid.alpha, 0.001f)
+        val lightBase = computeRawM3SurfaceBase(accent, isDark = false)
+        assertEquals(0.65f, lightBase.alpha, 0.01f)
+        assertTrue("Light base should remain much brighter than dark base", lightBase.red > darkBase.red)
+    }
 
-        val artworkHigh = computeRawM3SurfaceContainerHigh("ARTWORK", accent, isDark = true)
-        val signatureHigh = computeRawM3SurfaceContainerHigh("SIGNATURE", accent, isDark = true)
-        assertEquals("ARTWORK containerHigh should retain standard alpha 0.76f", 0.76f, artworkHigh.alpha, 0.01f)
-        assertEquals(signatureHigh.alpha, artworkHigh.alpha, 0.001f)
+    @Test
+    fun normalizeBgMode_migratesLegacyOledAndBlurCleanly() {
+        assertEquals("SIGNATURE", normalizeBgMode("BLACK"))
+        assertEquals("SIGNATURE", normalizeBgMode("SIGNATURE"))
+        assertEquals("SIGNATURE", normalizeBgMode(null))
+        assertEquals("ARTWORK", normalizeBgMode("BLUR"))
+        assertEquals("ARTWORK", normalizeBgMode("ARTWORK"))
+    }
+
+    @Test
+    fun resolveAdaptiveTintColor_increasesLightnessInLightModeAndDecreasesInDarkMode() {
+        val seed = Color(0xFF7B9FE0)
+        val lightTint = resolveAdaptiveTintColor(seed, isDark = false)
+        val darkTint = resolveAdaptiveTintColor(seed, isDark = true)
+
+        assertTrue(
+            "Light mode tint should be brighter than dark mode tint",
+            ColorContrastHelper.calculateLuminance(lightTint) > ColorContrastHelper.calculateLuminance(darkTint)
+        )
     }
 }

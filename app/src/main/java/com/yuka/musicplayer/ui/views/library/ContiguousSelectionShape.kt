@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.views
+package com.yuka.musicplayer.ui.views.library
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Shape

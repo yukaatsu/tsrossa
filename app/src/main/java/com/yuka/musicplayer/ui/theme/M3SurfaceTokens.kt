@@ -4,9 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -34,17 +32,6 @@ fun resolveM3TonalSurface(
     )
 }
 
-@Immutable
-data class AnimatedM3Palette(
-    val surfaceBase: Color,
-    val surfaceContainerLow: Color,
-    val surfaceContainer: Color,
-    val surfaceContainerHigh: Color,
-    val onSurface: Color,
-    val onSurfaceVariant: Color,
-    val subtleFillBase: Color = Color.White
-)
-
 /**
  * Contrast-aware foreground resolver for buttons/badges filled with [accent].
  * Ensures WCAG contrast on both dark curated seeds (#415F91) and pastel seeds (#AAC7FF).
@@ -52,90 +39,76 @@ data class AnimatedM3Palette(
 fun resolveOnAccentColor(accent: Color): Color =
     if (ColorContrastHelper.calculateLuminance(accent) > 0.42f) Color(0xFF0E0D13) else Color.White
 
-val LocalAnimatedM3Palette = compositionLocalOf<AnimatedM3Palette?> { null }
-
-fun computeRawM3SurfaceBase(bgMode: String, accent: Color, isDark: Boolean): Color {
-    val isArtwork = bgMode == "ARTWORK" || bgMode == "BLUR"
+fun computeRawM3SurfaceBase(accent: Color, isDark: Boolean): Color {
     val alpha = 0.65f
     return if (isDark) {
-        if (bgMode == "BLACK") {
-            resolveM3TonalSurface(Color(0xFF070709), accent, 0.05f, alpha)
-        } else {
-            resolveM3TonalSurface(Color(0xFF0A0A0C), accent, if (isArtwork) 0.10f else 0.07f, alpha)
-        }
+        resolveM3TonalSurface(Color(0xFF0A0A0C), accent, 0.09f, alpha)
     } else {
-        resolveM3TonalSurface(M3LightSurface, accent, if (isArtwork) 0.09f else 0.06f, alpha)
+        resolveM3TonalSurface(M3LightSurface, accent, 0.08f, alpha)
     }
 }
 
-fun computeRawM3SurfaceContainerLow(bgMode: String, accent: Color, isDark: Boolean): Color {
-    val isArtwork = bgMode == "ARTWORK" || bgMode == "BLUR"
+fun computeRawM3SurfaceContainerLow(accent: Color, isDark: Boolean): Color {
     val alpha = 0.68f
     return if (isDark) {
-        if (bgMode == "BLACK") {
-            resolveM3TonalSurface(Color(0xFF08080A), accent, 0.06f, alpha)
-        } else {
-            resolveM3TonalSurface(Color(0xFF111114), accent, if (isArtwork) 0.13f else 0.10f, alpha)
-        }
+        resolveM3TonalSurface(Color(0xFF111114), accent, 0.12f, alpha)
     } else {
-        resolveM3TonalSurface(M3LightSurfaceContainerLow, accent, if (isArtwork) 0.11f else 0.08f, alpha)
+        resolveM3TonalSurface(M3LightSurfaceContainerLow, accent, 0.10f, alpha)
     }
 }
 
-fun computeRawM3SurfaceContainer(bgMode: String, accent: Color, isDark: Boolean): Color {
-    val isArtwork = bgMode == "ARTWORK" || bgMode == "BLUR"
+fun computeRawM3SurfaceContainer(accent: Color, isDark: Boolean): Color {
     val alpha = 0.72f
     return if (isDark) {
-        if (bgMode == "BLACK") {
-            resolveM3TonalSurface(Color(0xFF0E0E11), accent, 0.09f, alpha)
-        } else {
-            resolveM3TonalSurface(Color(0xFF16161A), accent, if (isArtwork) 0.16f else 0.14f, alpha)
-        }
+        resolveM3TonalSurface(Color(0xFF16161A), accent, 0.15f, alpha)
     } else {
-        resolveM3TonalSurface(M3LightSurfaceContainer, accent, if (isArtwork) 0.13f else 0.11f, alpha)
+        resolveM3TonalSurface(M3LightSurfaceContainer, accent, 0.12f, alpha)
     }
 }
 
-fun computeRawM3SurfaceContainerHigh(bgMode: String, accent: Color, isDark: Boolean): Color {
-    val isArtwork = bgMode == "ARTWORK" || bgMode == "BLUR"
+fun computeRawM3SurfaceContainerHigh(accent: Color, isDark: Boolean): Color {
     val alpha = 0.76f
     return if (isDark) {
-        if (bgMode == "BLACK") {
-            resolveM3TonalSurface(Color(0xFF141418), accent, 0.13f, alpha)
-        } else {
-            resolveM3TonalSurface(Color(0xFF1C1C21), accent, if (isArtwork) 0.20f else 0.18f, alpha)
-        }
+        resolveM3TonalSurface(Color(0xFF1C1C21), accent, 0.19f, alpha)
     } else {
-        resolveM3TonalSurface(M3LightSurfaceContainerHigh, accent, if (isArtwork) 0.16f else 0.14f, alpha)
+        resolveM3TonalSurface(M3LightSurfaceContainerHigh, accent, 0.15f, alpha)
     }
 }
 
 @Composable
 @ReadOnlyComposable
+fun m3SecondaryAccent(): Color = LocalAccentPalette.current.secondary
+
+@Composable
+@ReadOnlyComposable
+fun m3TertiaryAccent(): Color = LocalAccentPalette.current.tertiary
+
+@Composable
+@ReadOnlyComposable
 fun m3SurfaceBase(): Color {
     LocalAnimatedM3Palette.current?.let { return it.surfaceBase }
-    return computeRawM3SurfaceBase(LocalBgMode.current, LocalAccentColor.current, LocalIsDarkTheme.current)
+    return computeRawM3SurfaceBase(LocalAccentColor.current, LocalIsDarkTheme.current)
 }
 
 @Composable
 @ReadOnlyComposable
 fun m3SurfaceContainerLow(): Color {
     LocalAnimatedM3Palette.current?.let { return it.surfaceContainerLow }
-    return computeRawM3SurfaceContainerLow(LocalBgMode.current, LocalAccentColor.current, LocalIsDarkTheme.current)
+    return computeRawM3SurfaceContainerLow(LocalAccentColor.current, LocalIsDarkTheme.current)
 }
 
 @Composable
 @ReadOnlyComposable
 fun m3SurfaceContainer(): Color {
     LocalAnimatedM3Palette.current?.let { return it.surfaceContainer }
-    return computeRawM3SurfaceContainer(LocalBgMode.current, LocalAccentColor.current, LocalIsDarkTheme.current)
+    return computeRawM3SurfaceContainer(LocalAccentColor.current, LocalIsDarkTheme.current)
 }
 
 @Composable
 @ReadOnlyComposable
 fun m3SurfaceContainerHigh(): Color {
     LocalAnimatedM3Palette.current?.let { return it.surfaceContainerHigh }
-    return computeRawM3SurfaceContainerHigh(LocalBgMode.current, LocalAccentColor.current, LocalIsDarkTheme.current)
+    return computeRawM3SurfaceContainerHigh(LocalAccentColor.current, LocalIsDarkTheme.current)
 }
 
 @Composable
@@ -169,11 +142,11 @@ fun m3SubtleFill(alpha: Float = 0.08f): Color {
 @Composable
 @ReadOnlyComposable
 fun m3GlassBorder(): Color {
-    val accent = LocalAccentColor.current
+    val borderTint = LocalAccentPalette.current.tertiary
     return if (LocalIsDarkTheme.current) {
-        accent.copy(alpha = 0.15f)
+        borderTint.copy(alpha = 0.16f)
     } else {
-        accent.copy(alpha = 0.20f)
+        borderTint.copy(alpha = 0.20f)
     }
 }
 

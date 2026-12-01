@@ -14,9 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,12 +28,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.model.ScannedMusicItem
-import com.yuka.musicplayer.ui.components.GlyphArtist
-import com.yuka.musicplayer.ui.components.GlyphFolder
-import com.yuka.musicplayer.ui.components.GlyphPlay
-import com.yuka.musicplayer.ui.components.GlyphShuffle
+import com.yuka.musicplayer.ui.components.glyphs.GlyphFolder
+import com.yuka.musicplayer.ui.components.glyphs.GlyphPlay
+import com.yuka.musicplayer.ui.components.glyphs.GlyphShuffle
 import com.yuka.musicplayer.ui.components.LocalListScrollStateFlow
 import com.yuka.musicplayer.ui.components.OtoTonalButton
+import com.yuka.musicplayer.ui.components.multiSelectDragSweep
 import com.yuka.musicplayer.ui.components.rememberListScrollStateFlow
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
@@ -43,13 +42,13 @@ import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
 import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
 import com.yuka.musicplayer.ui.theme.resolveOnAccentColor
-import com.yuka.musicplayer.ui.views.LibraryTrackRow
-import com.yuka.musicplayer.ui.views.rememberLibraryTrackRowPalette
-import com.yuka.musicplayer.util.TrackAlbumThumbnail
+import com.yuka.musicplayer.ui.views.library.LibraryTrackRow
+import com.yuka.musicplayer.ui.views.library.rememberLibraryTrackRowPalette
+import com.yuka.musicplayer.ui.views.library.resolveContiguousSelectionRole
+import com.yuka.musicplayer.ui.components.TrackAlbumThumbnail
 import java.io.File
 
 internal sealed interface SearchDrilldownTarget {
-    data class Artist(val artist: ArtistSearchResult) : SearchDrilldownTarget
     data class Folder(val folder: FolderSearchResult) : SearchDrilldownTarget
 }
 
@@ -61,6 +60,11 @@ internal fun GlobalSearchDrilldownContent(
     onPlayTracks: (List<ScannedMusicItem>, Boolean) -> Unit,
     onSelectTrack: (ScannedMusicItem) -> Unit,
     onTrackLongPressed: (File) -> Unit,
+    isSelectionMode: Boolean = false,
+    selectedFilePaths: Set<String> = emptySet(),
+    selectionModeProgress: Float = if (isSelectionMode) 1f else 0f,
+    onToggleTrackSelection: (String) -> Unit = {},
+    onSelectedFilePathsChange: (Set<String>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val accent = LocalAccentColor.current
@@ -72,32 +76,34 @@ internal fun GlobalSearchDrilldownContent(
     val subtitle: String
     val coverPath: String
     val tracks: List<ScannedMusicItem>
-    val isArtist: Boolean
 
     when (target) {
-        is SearchDrilldownTarget.Artist -> {
-            title = target.artist.artistName
-            subtitle = "${target.artist.trackCount} ${if (target.artist.trackCount == 1) "song" else "songs"} • ${target.artist.albumCount} ${if (target.artist.albumCount == 1) "album" else "albums"}"
-            coverPath = target.artist.coverTrackPath
-            tracks = target.artist.tracks
-            isArtist = true
-        }
         is SearchDrilldownTarget.Folder -> {
             title = target.folder.folderName
             subtitle = "${target.folder.relativePath} • ${target.folder.trackCount} ${if (target.folder.trackCount == 1) "song" else "songs"}"
             coverPath = target.folder.coverTrackPath
             tracks = target.folder.tracks
-            isArtist = false
         }
     }
 
     val playableTracks = remember(tracks) { tracks.filter { it.isSupported } }
+    val selectablePaths = remember(playableTracks) { playableTracks.map { it.filePath } }
+    val trackKeySet = remember(tracks) { tracks.mapTo(HashSet()) { it.filePath } }
     val listScrollFlow = rememberListScrollStateFlow(listState)
 
     CompositionLocalProvider(LocalListScrollStateFlow provides listScrollFlow) {
         LazyColumn(
             state = listState,
-            modifier = modifier.fillMaxSize(),
+            modifier = modifier
+                .fillMaxSize()
+                .multiSelectDragSweep(
+                    enabled = isSelectionMode,
+                    listState = listState,
+                    selectablePaths = selectablePaths,
+                    selectedPaths = selectedFilePaths,
+                    itemKeyToPath = { key -> (key as? String)?.takeIf { it in trackKeySet } },
+                    onSelectedPathsChange = onSelectedFilePathsChange
+                ),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
@@ -114,23 +120,11 @@ internal fun GlobalSearchDrilldownContent(
                     TrackAlbumThumbnail(
                         filePath = coverPath,
                         isCurrentTrack = false,
-                        currentTrackArt = null,
                         modifier = Modifier.size(64.dp),
-                        cornerRadius = if (isArtist) 32.dp else 16.dp,
-                        containerColor = m3SurfaceContainerLow()
+                        cornerRadius = 16.dp,
+                        containerColor = accent.copy(alpha = 0.14f)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(accent.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isArtist) {
-                                GlyphArtist(color = accent, modifier = Modifier.size(28.dp), filled = true)
-                            } else {
-                                GlyphFolder(color = accent, modifier = Modifier.size(28.dp), filled = true)
-                            }
-                        }
+                        GlyphFolder(color = accent, modifier = Modifier.size(28.dp), filled = true)
                     }
 
                     Spacer(modifier = Modifier.width(14.dp))
@@ -187,20 +181,30 @@ internal fun GlobalSearchDrilldownContent(
             }
         }
 
-        items(
+        itemsIndexed(
             items = tracks,
-            key = { it.filePath },
-            contentType = { "search_drilldown_track" }
-        ) { item ->
+            key = { _, it -> it.filePath },
+            contentType = { _, _ -> "search_drilldown_track" }
+        ) { index, item ->
+            val path = item.filePath
+            val isSelected = selectedFilePaths.contains(path)
+            val prevSelected = selectionModeProgress > 0.001f && index > 0 && selectedFilePaths.contains(tracks[index - 1].filePath)
+            val nextSelected = selectionModeProgress > 0.001f && index < tracks.lastIndex && selectedFilePaths.contains(tracks[index + 1].filePath)
             LibraryTrackRow(
                 item = item,
-                isPlaying = item.filePath == currentPlayingPath,
-                isSelected = false,
-                isSelectionMode = false,
-                inPlaylist = playlistSet.contains(item.filePath),
+                isPlaying = path == currentPlayingPath,
+                isSelected = isSelected,
+                isSelectionMode = isSelectionMode,
+                selectionModeProgress = selectionModeProgress,
+                selectionRole = resolveContiguousSelectionRole(isSelected, prevSelected, nextSelected),
+                inPlaylist = playlistSet.contains(path),
                 palette = rowPalette,
-                onClick = { onSelectTrack(item) },
-                onLongClick = { onTrackLongPressed(item.file) },
+                onClick = {
+                    if (isSelectionMode) onToggleTrackSelection(path) else onSelectTrack(item)
+                },
+                onLongClick = {
+                    if (isSelectionMode) onToggleTrackSelection(path) else onTrackLongPressed(item.file)
+                },
                 onMenuClick = { onTrackLongPressed(item.file) }
             )
         }

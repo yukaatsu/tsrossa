@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import com.yuka.musicplayer.audio.AudioEngine
 import com.yuka.musicplayer.model.RefusedTrackEntry
 import kotlinx.coroutines.Dispatchers
@@ -75,13 +76,13 @@ fun rememberDacTelemetry(
 
     LaunchedEffect(isDacConnected) {
         if (isDacConnected) {
-            withContext(Dispatchers.IO) {
-                uacVersion = audioEngine.getUacVersion()
-                claimedInterfaces = audioEngine.getClaimedInterfaces()
-                isHardwareVolumeLockedBySystem = audioEngine.isHardwareVolumeLockedBySystem()
-                isForceSoftwareVolume = audioEngine.isForceSoftwareVolume()
-                supportedBitDepths = audioEngine.getSupportedBitDepths()
-                supportedSampleRates = audioEngine.getSupportedSampleRates()
+            val initData = withContext(Dispatchers.IO) {
+                val uacVer = audioEngine.getUacVersion()
+                val claimed = audioEngine.getClaimedInterfaces()
+                val hwLocked = audioEngine.isHardwareVolumeLockedBySystem()
+                val forceSw = audioEngine.isForceSoftwareVolume()
+                val supBits = audioEngine.getSupportedBitDepths()
+                val supRates = audioEngine.getSupportedSampleRates()
                 val rawNegBit = audioEngine.getNegotiatedBitDepth()
                 val rawRate = audioEngine.getSampleRate()
                 val rawSrcBit = audioEngine.getSourceBitDepth().takeIf { it > 0 } ?: (currentTrack?.bitDepth ?: 0)
@@ -89,37 +90,54 @@ fun rememberDacTelemetry(
                 val effOutBit = resolveEffectiveOutputBitDepth(
                     sourceBitDepth = rawSrcBit,
                     rawNegotiatedBitDepth = rawNegBit,
-                    supportedBitDepths = supportedBitDepths,
+                    supportedBitDepths = supBits,
                     isHardwareVolumeActive = isHardwareVolumeActive,
                     isPeqEnabled = isPeqEnabled,
                     isCompressorEnabled = isCompressorEnabled,
                     isPlaying = isPlaying
                 )
-                sourceBitDepth = rawSrcBit
-                sourceSampleRate = rawRate.takeIf { it > 0 } ?: (currentTrack?.sampleRateHz ?: 0)
-                rawNegotiatedBitDepth = rawNegBit
+                val effRate = rawRate.takeIf { it > 0 } ?: (currentTrack?.sampleRateHz ?: 0)
+                listOf(
+                    uacVer, claimed, hwLocked, forceSw, supBits, supRates,
+                    rawSrcBit, effRate, rawNegBit, effOutBit, nativeBitPerfect
+                )
+            }
+            Snapshot.withMutableSnapshot {
+                uacVersion = initData[0] as Int
+                claimedInterfaces = initData[1] as String
+                isHardwareVolumeLockedBySystem = initData[2] as Boolean
+                isForceSoftwareVolume = initData[3] as Boolean
+                supportedBitDepths = initData[4] as String
+                supportedSampleRates = initData[5] as String
+                sourceBitDepth = initData[6] as Int
+                val effRate = initData[7] as Int
+                sourceSampleRate = effRate
+                rawNegotiatedBitDepth = initData[8] as Int
+                val effOutBit = initData[9] as Int
                 negotiatedBitDepth = effOutBit
-                negotiatedSampleRate = rawRate.takeIf { it > 0 } ?: (currentTrack?.sampleRateHz ?: 0)
+                negotiatedSampleRate = effRate
                 outputBitDepth = effOutBit
-                outputSampleRate = negotiatedSampleRate
-                isBitPerfectDirectPass = nativeBitPerfect
+                outputSampleRate = effRate
+                isBitPerfectDirectPass = initData[10] as Boolean
             }
         } else {
-            uacVersion = 0
-            claimedInterfaces = ""
-            negotiatedSampleRate = 0
-            negotiatedBitDepth = 0
-            sourceSampleRate = 0
-            sourceBitDepth = 0
-            outputBitDepth = 0
-            outputSampleRate = 0
-            rawNegotiatedBitDepth = 0
-            isBitPerfectDirectPass = false
-            isGaplessReady = false
-            supportedBitDepths = ""
-            supportedSampleRates = ""
-            refusedTrackHistory = emptyList()
-            recentErrorCount = 0
+            Snapshot.withMutableSnapshot {
+                uacVersion = 0
+                claimedInterfaces = ""
+                negotiatedSampleRate = 0
+                negotiatedBitDepth = 0
+                sourceSampleRate = 0
+                sourceBitDepth = 0
+                outputBitDepth = 0
+                outputSampleRate = 0
+                rawNegotiatedBitDepth = 0
+                isBitPerfectDirectPass = false
+                isGaplessReady = false
+                supportedBitDepths = ""
+                supportedSampleRates = ""
+                refusedTrackHistory = emptyList()
+                recentErrorCount = 0
+            }
         }
     }
 
@@ -138,7 +156,7 @@ fun rememberDacTelemetry(
         supportedBitDepths
     ) {
         if (isDacConnected) {
-            withContext(Dispatchers.IO) {
+            val syncData = withContext(Dispatchers.IO) {
                 val rawRate = audioEngine.getSampleRate()
                 val rawNegBit = audioEngine.getNegotiatedBitDepth()
                 val rawSrcBit = audioEngine.getSourceBitDepth()
@@ -156,17 +174,24 @@ fun rememberDacTelemetry(
                 )
                 val hwLocked = audioEngine.isHardwareVolumeLockedBySystem()
                 val forceSw = audioEngine.isForceSoftwareVolume()
-
-                sourceBitDepth = effectiveSrcBit
+                listOf(
+                    effectiveSrcBit, effectiveRate, rawNegBit, effectiveOutBit,
+                    nativeBitPerfect, hwLocked, forceSw
+                )
+            }
+            Snapshot.withMutableSnapshot {
+                val effectiveRate = syncData[1] as Int
+                val effectiveOutBit = syncData[3] as Int
+                sourceBitDepth = syncData[0] as Int
                 sourceSampleRate = effectiveRate
-                rawNegotiatedBitDepth = rawNegBit
+                rawNegotiatedBitDepth = syncData[2] as Int
                 negotiatedBitDepth = effectiveOutBit
                 negotiatedSampleRate = effectiveRate
                 outputBitDepth = effectiveOutBit
                 outputSampleRate = effectiveRate
-                isBitPerfectDirectPass = nativeBitPerfect
-                isHardwareVolumeLockedBySystem = hwLocked
-                isForceSoftwareVolume = forceSw
+                isBitPerfectDirectPass = syncData[4] as Boolean
+                isHardwareVolumeLockedBySystem = syncData[5] as Boolean
+                isForceSoftwareVolume = syncData[6] as Boolean
             }
         }
     }
@@ -178,7 +203,7 @@ fun rememberDacTelemetry(
             val snapFloats = FloatArray(LiveSignalPathSnapshot.FLOAT_ARRAY_SIZE)
             val snapInts = IntArray(LiveSignalPathSnapshot.INT_ARRAY_SIZE)
             while (isDacConnected && isDiagnosticsOpen) {
-                withContext(Dispatchers.IO) {
+                val pollData = withContext(Dispatchers.IO) {
                     val nSampleRate = audioEngine.getSampleRate().takeIf { it > 0 } ?: (currentTrack?.sampleRateHz ?: 0)
                     val nBitDepth = audioEngine.getNegotiatedBitDepth()
                     val sBitDepth = audioEngine.getSourceBitDepth().takeIf { it > 0 } ?: (currentTrack?.bitDepth ?: 0)
@@ -223,20 +248,28 @@ fun rememberDacTelemetry(
                     } catch (_: Exception) {
                         emptyList<RefusedTrackEntry>()
                     }
-
-                    rawNegotiatedBitDepth = nBitDepth
+                    listOf(
+                        nBitDepth, nSampleRate, effOutBit, sBitDepth,
+                        nativeBitPerfect, gaplessReady, errCount, unverified, wedged, historyList
+                    )
+                }
+                @Suppress("UNCHECKED_CAST")
+                Snapshot.withMutableSnapshot {
+                    val nSampleRate = pollData[1] as Int
+                    val effOutBit = pollData[2] as Int
+                    rawNegotiatedBitDepth = pollData[0] as Int
                     negotiatedSampleRate = nSampleRate
                     negotiatedBitDepth = effOutBit
                     sourceSampleRate = nSampleRate
-                    sourceBitDepth = sBitDepth
+                    sourceBitDepth = pollData[3] as Int
                     outputBitDepth = effOutBit
                     outputSampleRate = nSampleRate
-                    isBitPerfectDirectPass = nativeBitPerfect
-                    isGaplessReady = gaplessReady
-                    recentErrorCount = errCount
-                    isSampleRateUnverified = unverified
-                    isDeviceWedged = wedged
-                    refusedTrackHistory = historyList
+                    isBitPerfectDirectPass = pollData[4] as Boolean
+                    isGaplessReady = pollData[5] as Boolean
+                    recentErrorCount = pollData[6] as Int
+                    isSampleRateUnverified = pollData[7] as Boolean
+                    isDeviceWedged = pollData[8] as Boolean
+                    refusedTrackHistory = pollData[9] as List<RefusedTrackEntry>
                 }
                 delay(1000L)
             }

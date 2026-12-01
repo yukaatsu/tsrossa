@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.views
+package com.yuka.musicplayer.ui.views.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,17 +13,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuka.musicplayer.ui.components.GlyphClose
+import com.yuka.musicplayer.ui.components.glyphs.GlyphClose
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3SubtleFill
-import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
+import com.yuka.musicplayer.ui.theme.m3SurfaceBase
+import com.yuka.musicplayer.ui.theme.m3SurfaceContainerHigh
 
 private val FilterChipShape = RoundedCornerShape(18.dp)
 
@@ -37,13 +38,17 @@ internal fun FilterChipItem(
     val accent = LocalAccentColor.current
     val isActive = activeValue != null
 
+    val chipBg = if (isActive) {
+        lerp(m3SurfaceBase().copy(alpha = 1f), accent, 0.20f)
+    } else {
+        m3SurfaceContainerHigh().copy(alpha = 0.96f)
+    }
+
     Row(
         modifier = Modifier
             .heightIn(min = 34.dp)
             .clip(FilterChipShape)
-            .background(
-                if (isActive) accent.copy(alpha = 0.16f) else m3SurfaceContainerLow()
-            )
+            .background(chipBg)
             .border(
                 width = 1.dp,
                 color = if (isActive) accent.copy(alpha = 0.45f) else m3SubtleFill(alpha = 0.14f),
@@ -96,7 +101,7 @@ internal fun LibraryFilterChipsRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .padding(horizontal = 14.dp, vertical = 2.dp)
             .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {

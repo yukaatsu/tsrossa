@@ -1,6 +1,6 @@
 package com.yuka.musicplayer.audio.compressor
 
-import com.yuka.musicplayer.audio.AudioEngine
+import com.yuka.musicplayer.audio.AudioMathModels
 import kotlin.math.abs
 
 object CompressorEvaluator {
@@ -13,7 +13,7 @@ object CompressorEvaluator {
         config: CompressorConfig,
         includeMakeup: Boolean = true
     ): Double {
-        return AudioEngine.evaluateCompressorStaticGainDb(
+        return AudioMathModels.evaluateCompressorStaticGainDb(
             inDb = inDb,
             downThresholdDb = config.downThresholdDb.toDouble(),
             downRatio = config.downRatio.toDouble(),

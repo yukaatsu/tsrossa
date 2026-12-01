@@ -200,39 +200,39 @@ class QueueHelperTest {
     }
 
     @Test
-    fun `getNextTrackFile matches currentTrack by absolutePath even with distinct File instances`() {
+    fun `resolveNextTrack matches currentTrack by absolutePath even with distinct File instances`() {
         val list = listOf(File("/music/pl/song1.flac"), File("/music/pl/song2.flac"))
         val currentClone = File("/music/pl", "song1.flac")
-        val next = QueueHelper.getNextTrackFile(
+        val next = QueueHelper.resolveNextTrack(
             isAutoAdvance = true,
             consumeQueue = true,
-            repeatMode = 0,
-            currentTrack = currentClone,
-            upNextQueue = emptyList(),
+            priorityQueue = emptyList(),
+            currentTrack = createTrackInfo(currentClone),
+            repeatMode = RepeatMode.OFF,
             activeList = list,
             isShuffleEnabled = false,
             shuffledList = emptyList(),
             currentShuffleIndex = -1
         )
-        assertEquals("/music/pl/song2.flac", next?.absolutePath)
+        assertEquals("/music/pl/song2.flac", next.nextFile?.absolutePath)
     }
 
     @Test
-    fun `getNextTrackFile in shuffle mode recovers index from shuffledList when currentShuffleIndex is stale`() {
+    fun `resolveNextTrack in shuffle mode recovers index from shuffledList when currentShuffleIndex is stale`() {
         val shuffled = listOf(track2, track3, track1)
         // currentTrack is track2 (index 0 in shuffled), but currentShuffleIndex was left at -1
-        val next = QueueHelper.getNextTrackFile(
+        val next = QueueHelper.resolveNextTrack(
             isAutoAdvance = true,
             consumeQueue = true,
-            repeatMode = 0,
-            currentTrack = track2,
-            upNextQueue = emptyList(),
+            priorityQueue = emptyList(),
+            currentTrack = createTrackInfo(track2),
+            repeatMode = RepeatMode.OFF,
             activeList = defaultList,
             isShuffleEnabled = true,
             shuffledList = shuffled,
             currentShuffleIndex = -1
         )
-        assertEquals(track3, next)
+        assertEquals(track3, next.nextFile)
     }
 
     @Test
@@ -242,7 +242,7 @@ class QueueHelperTest {
             track2.absolutePath to track2,
             track3.absolutePath to track3
         )
-        val resolved = QueueHelper.resolvePlaylistTracks(
+        val resolved = com.yuka.musicplayer.data.library.PlaylistRepository.resolvePlaylistTracks(
             playlistTrackPaths = listOf(track1.absolutePath, track3.absolutePath),
             fallbackTrackPaths = emptyList(),
             supportedFileMap = map
@@ -281,7 +281,7 @@ class QueueHelperTest {
         val map = mapOf(
             track2.absolutePath to track2
         )
-        val resolved = QueueHelper.resolvePlaylistTracks(
+        val resolved = com.yuka.musicplayer.data.library.PlaylistRepository.resolvePlaylistTracks(
             playlistTrackPaths = null,
             fallbackTrackPaths = listOf(track2.absolutePath),
             supportedFileMap = map
@@ -290,34 +290,34 @@ class QueueHelperTest {
     }
 
     @Test
-    fun `getNextTrackFile respects repeatMode All and One`() {
-        // Repeat ALL (2) wraps to first track when at end of activeList
-        val nextAll = QueueHelper.getNextTrackFile(
+    fun `resolveNextTrack respects repeatMode All and One`() {
+        // Repeat ALL wraps to first track when at end of activeList
+        val nextAll = QueueHelper.resolveNextTrack(
             isAutoAdvance = true,
             consumeQueue = true,
-            repeatMode = 2,
-            currentTrack = track3,
-            upNextQueue = emptyList(),
+            priorityQueue = emptyList(),
+            currentTrack = createTrackInfo(track3),
+            repeatMode = RepeatMode.ALL,
             activeList = defaultList,
             isShuffleEnabled = false,
             shuffledList = emptyList(),
             currentShuffleIndex = -1
         )
-        assertEquals(track1, nextAll)
+        assertEquals(track1, nextAll.nextFile)
 
-        // Repeat ONE (1) returns current track when auto advance
-        val nextOne = QueueHelper.getNextTrackFile(
+        // Repeat ONE returns current track when auto advance
+        val nextOne = QueueHelper.resolveNextTrack(
             isAutoAdvance = true,
             consumeQueue = true,
-            repeatMode = 1,
-            currentTrack = track2,
-            upNextQueue = emptyList(),
+            priorityQueue = emptyList(),
+            currentTrack = createTrackInfo(track2),
+            repeatMode = RepeatMode.ONE,
             activeList = defaultList,
             isShuffleEnabled = false,
             shuffledList = emptyList(),
             currentShuffleIndex = -1
         )
-        assertEquals(track2, nextOne)
+        assertEquals(track2, nextOne.nextFile)
     }
 
     @Test
@@ -419,6 +419,28 @@ class QueueHelperTest {
         )
 
         assertEquals(listOf(trackRNext, trackRThird, trackK), upcoming)
+    }
+
+    @Test
+    fun `hasFilePathListChanged detects folder-to-folder and folder-to-library context switches accurately`() {
+        val folderA = listOf(File("/music/FolderA/01.flac"), File("/music/FolderA/02.flac"))
+        val folderACopy = listOf(File("/music/FolderA", "01.flac"), File("/music/FolderA", "02.flac"))
+        val folderB = listOf(File("/music/FolderB/01.flac"), File("/music/FolderB/02.flac"))
+        val allSongs = folderA + folderB
+
+        assertEquals(false, QueueHelper.hasFilePathListChanged(folderA, folderACopy))
+        assertEquals(true, QueueHelper.hasFilePathListChanged(folderA, folderB))
+        assertEquals(true, QueueHelper.hasFilePathListChanged(folderA, allSongs))
+
+        val folderUpcoming = QueueHelper.calculateUpcomingTracks(
+            currentTrack = createTrackInfo(folderA[0]),
+            activeList = folderA,
+            isShuffleEnabled = false,
+            shuffledList = emptyList(),
+            currentShuffleIndex = -1,
+            repeatMode = RepeatMode.OFF
+        )
+        assertEquals(listOf(folderA[1]), folderUpcoming)
     }
 }
 

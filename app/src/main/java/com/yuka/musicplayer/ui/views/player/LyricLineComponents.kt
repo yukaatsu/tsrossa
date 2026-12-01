@@ -1,10 +1,12 @@
-package com.yuka.musicplayer.ui.views
+package com.yuka.musicplayer.ui.views.player
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -39,8 +42,8 @@ import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.ui.theme.ModernSansFont
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
-import com.yuka.musicplayer.util.LyricLine
-import com.yuka.musicplayer.util.VoiceType
+import com.yuka.musicplayer.model.LyricLine
+import com.yuka.musicplayer.model.VoiceType
 
 /**
  * Apple Music style breathing dots (• • •) indicating instrumental intro or mid-song breaks.
@@ -113,10 +116,21 @@ internal fun WordSyncedLyricLine(
         VoiceType.SECONDARY -> Alignment.End
         else -> Alignment.Start
     }
+    val activeScale by animateFloatAsState(
+        targetValue = if (isActive) 1.07f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
+        label = "wordLyricActiveScale"
+    )
+    val originX = if (line.voiceType == VoiceType.SECONDARY) 1f else 0f
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = activeScale
+                scaleY = activeScale
+                transformOrigin = TransformOrigin(originX, 0.5f)
+            }
             .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
             .padding(vertical = 5.dp, horizontal = 8.dp),
@@ -163,8 +177,8 @@ internal fun WordSyncedLyricLine(
                                     (wordProgress + 0.06f).coerceAtMost(1f) to primaryLyricColor.copy(alpha = 0.35f),
                                     1.0f to primaryLyricColor.copy(alpha = 0.35f)
                                 ),
-                                fontSize = 26.sp,
-                                lineHeight = 33.sp,
+                                fontSize = 22.sp,
+                                lineHeight = 30.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontFamily = ModernSansFont
                             )
@@ -173,8 +187,8 @@ internal fun WordSyncedLyricLine(
                         Text(
                             text = word.text,
                             color = textColor,
-                            fontSize = if (isActive) 26.sp else 22.sp,
-                            lineHeight = if (isActive) 33.sp else 29.sp,
+                            fontSize = 22.sp,
+                            lineHeight = 30.sp,
                             fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
                             fontFamily = ModernSansFont
                         )
@@ -210,10 +224,21 @@ internal fun StandardLyricLine(
         VoiceType.SECONDARY -> Alignment.End
         else -> Alignment.Start
     }
+    val activeScale by animateFloatAsState(
+        targetValue = if (isActive) 1.07f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
+        label = "wordLyricActiveScale"
+    )
+    val originX = if (line.voiceType == VoiceType.SECONDARY) 1f else 0f
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = activeScale
+                scaleY = activeScale
+                transformOrigin = TransformOrigin(originX, 0.5f)
+            }
             .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
             .padding(vertical = 5.dp, horizontal = 8.dp),
@@ -222,8 +247,8 @@ internal fun StandardLyricLine(
         Text(
             text = line.text.ifEmpty { "♪" },
             color = if (isActive) m3OnSurface() else m3OnSurface().copy(alpha = 0.36f),
-            fontSize = if (isActive) 26.sp else 22.sp,
-            lineHeight = if (isActive) 33.sp else 29.sp,
+            fontSize = 22.sp,
+            lineHeight = 30.sp,
             fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
             fontFamily = ModernSansFont,
             textAlign = when (line.voiceType) {

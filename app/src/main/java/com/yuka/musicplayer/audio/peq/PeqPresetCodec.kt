@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.audio
+package com.yuka.musicplayer.audio.peq
 
 import org.json.JSONArray
 import org.json.JSONObject

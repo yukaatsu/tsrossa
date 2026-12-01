@@ -96,7 +96,7 @@ fun BindDacConnectionEffects(
     }
 
     LaunchedEffect(state.isDacConnected) {
-        state.connectedDacIdentity = if (state.isDacConnected) {
+        val identity = if (state.isDacConnected) {
             withContext(Dispatchers.IO) {
                 try {
                     val info = JSONObject(audioEngine.getDacInfo())
@@ -113,6 +113,8 @@ fun BindDacConnectionEffects(
         } else {
             ConnectedDacIdentity()
         }
+        state.connectedDacIdentity = identity
+        AudioPlayerManager.activeDacIdentity = if (state.isDacConnected) identity else null
     }
 }
 

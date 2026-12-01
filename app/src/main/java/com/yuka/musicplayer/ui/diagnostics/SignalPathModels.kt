@@ -1,8 +1,8 @@
 package com.yuka.musicplayer.ui.diagnostics
 
 import androidx.compose.runtime.Immutable
+import com.yuka.musicplayer.util.AudioFormatters
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.round
 
 enum class AudioQualityTier {
@@ -215,24 +215,11 @@ fun buildActiveDspSummaryTags(
     return tags.joinToString(" • ")
 }
 
-fun formatDbReadout(db: Float, showPositivePlus: Boolean = true): String {
-    if (!db.isFinite() || db <= -120f) return "-∞ dB"
-    if (abs(db) < 0.05f) return "0.0 dB"
-    return if (db > 0f && showPositivePlus) {
-        String.format(Locale.US, "+%.1f dB", db)
-    } else {
-        String.format(Locale.US, "%.1f dB", db)
-    }
-}
+fun formatDbReadout(db: Float, showPositivePlus: Boolean = true): String =
+    AudioFormatters.formatDbReadout(db, showPositivePlus)
 
-fun formatSampleRateKhz(hz: Int): String {
-    if (hz <= 0) return "—"
-    return if (hz % 1000 == 0) {
-        "${hz / 1000} kHz"
-    } else {
-        String.format(Locale.US, "%.1f kHz", hz / 1000.0)
-    }
-}
+fun formatSampleRateKhz(hz: Int): String =
+    AudioFormatters.formatSampleRateKhz(hz)
 
 fun formatUsbBufferProfileLabel(profile: Int): String = when (profile) {
     0 -> "Low 64ms"

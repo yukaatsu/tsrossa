@@ -225,7 +225,7 @@ class FuzzySearchHelperTest {
 
         val folders = listOf("Pop", "Rock", "Jazz")
         val rankedFolders = FuzzySearchHelper.rankItems(folders, "Rock ") { name ->
-            listOf(FuzzySearchHelper.WeightedField(name, weight = 1.0, allowFuzzy = true))
+            listOf(SearchScoringEngine.WeightedField(name, weight = 1.0, allowFuzzy = true))
         }
         assertEquals(listOf("Rock"), rankedFolders)
     }
@@ -242,7 +242,7 @@ class FuzzySearchHelperTest {
     fun testFilterModalExactGenreRanksAboveLongerHighCountGenre() {
         val options = listOf("J-Pop" to 120, "K-Pop" to 80, "Pop" to 15, "Rock" to 40)
         val ranked = FuzzySearchHelper.rankItems(options, "Pop") { (label, _) ->
-            listOf(FuzzySearchHelper.WeightedField(label, weight = 1.0, allowFuzzy = false))
+            listOf(SearchScoringEngine.WeightedField(label, weight = 1.0, allowFuzzy = false))
         }
         assertEquals(listOf("Pop" to 15, "J-Pop" to 120, "K-Pop" to 80), ranked)
     }

@@ -1,14 +1,17 @@
-package com.yuka.musicplayer.ui.components
+package com.yuka.musicplayer.ui.components.nav
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +25,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +47,12 @@ import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
 import com.yuka.musicplayer.ui.theme.m3SurfaceContainerHigh
 import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
+import com.yuka.musicplayer.ui.components.glyphs.GlyphClose
+import com.yuka.musicplayer.ui.components.glyphs.GlyphDelete
+import com.yuka.musicplayer.ui.components.glyphs.GlyphMenu
+import com.yuka.musicplayer.ui.components.glyphs.GlyphPlaylists
+import com.yuka.musicplayer.ui.components.glyphs.GlyphSearch
+import com.yuka.musicplayer.ui.components.glyphs.TactileBox
 
 /**
  * Floating Oto Music-inspired 48.dp Launcher Search Bar (res/layout/c0.xml):
@@ -63,6 +76,10 @@ fun OtoTopSearchHeader(
 ) {
     val accent = LocalAccentColor.current
     val focusManager = LocalFocusManager.current
+    var lastDisplayedCount by remember { mutableIntStateOf(0) }
+    if (selectedCount > 0) {
+        lastDisplayedCount = selectedCount
+    }
 
     Box(
         modifier = modifier
@@ -73,7 +90,13 @@ fun OtoTopSearchHeader(
         AnimatedContent(
             targetState = isSelectionMode,
             transitionSpec = {
-                OtoMotion.microFadeScaleTransition(0.98f)
+                (fadeIn(tween(200, easing = OtoMotion.EmphasizedDecelerate)) +
+                    scaleIn(initialScale = 0.95f, animationSpec = tween(200, easing = OtoMotion.EmphasizedDecelerate)))
+                    .togetherWith(
+                        fadeOut(tween(180, easing = OtoMotion.EmphasizedAccelerate)) +
+                            scaleOut(targetScale = 0.95f, animationSpec = tween(180, easing = OtoMotion.EmphasizedAccelerate))
+                    )
+                    .using(null)
             },
             label = "otoTopBarSelectionSwitch"
         ) { selecting ->
@@ -100,7 +123,7 @@ fun OtoTopSearchHeader(
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "$selectedCount selected",
+                        text = "${if (isSelectionMode) selectedCount else lastDisplayedCount} selected",
                         color = m3OnSurface(),
                         fontFamily = OtoDisplayFont,
                         fontWeight = FontWeight.Bold,
@@ -110,10 +133,10 @@ fun OtoTopSearchHeader(
                     TactileBox(
                         onClick = onToggleSelectAll,
                         pressedScale = 0.90f,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(m3SurfaceContainerLow().copy(alpha = 0.72f))
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = if (allSelected) "None" else "All",
@@ -149,7 +172,7 @@ fun OtoTopSearchHeader(
                         .fillMaxWidth()
                         .height(48.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(m3SurfaceContainerHigh().copy(alpha = 0.96f))
+                        .background(m3SurfaceContainerHigh().copy(alpha = 0.98f))
                         .border(1.dp, m3GlassBorder(), RoundedCornerShape(50))
                         .padding(start = 6.dp, end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -187,11 +210,11 @@ fun OtoTopSearchHeader(
                             onActivateSearch()
                         },
                         pressedScale = 0.985f,
+                        contentPadding = PaddingValues(horizontal = 6.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(40.dp)
                             .clip(RoundedCornerShape(50))
-                            .padding(horizontal = 6.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -199,7 +222,7 @@ fun OtoTopSearchHeader(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Search for songs, artist, folder, or playlist",
+                                text = "Search for songs, album, artist, folder, or playlist",
                                 color = m3OnSurfaceVariant().copy(alpha = 0.68f),
                                 fontFamily = OtoBodyFont,
                                 fontSize = 13.5.sp,

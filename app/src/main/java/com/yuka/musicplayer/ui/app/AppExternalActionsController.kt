@@ -15,10 +15,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import com.yuka.musicplayer.BuildConfig
 import com.yuka.musicplayer.audio.AudioEngine
-import com.yuka.musicplayer.audio.PeqPreferencesHelper
+import com.yuka.musicplayer.audio.peq.PeqPreferencesHelper
 import com.yuka.musicplayer.player.PlaybackStateHolder
+import com.yuka.musicplayer.ui.state.shouldPromptDspModeSwitchPolicy
 import com.yuka.musicplayer.update.AppUpdateManager
 import com.yuka.musicplayer.update.DownloadState
 import com.yuka.musicplayer.update.ReleaseInfo
@@ -26,6 +26,7 @@ import com.yuka.musicplayer.update.UpdateCheckState
 import com.yuka.musicplayer.util.TrackDeleteHelper
 import kotlinx.coroutines.launch
 import java.io.File
+import com.yuka.musicplayer.BuildConfig
 
 @Stable
 class AppExternalActionsController(
@@ -61,6 +62,7 @@ fun rememberAppExternalActionsController(
             val confirmed = pendingDeleteFiles
             pendingDeleteFiles = emptyList()
             playbackState.handleTracksDeleted(confirmed)
+            modalState.clearLibrarySelection()
         } else {
             pendingDeleteFiles = emptyList()
             Toast.makeText(context, "Track deletion cancelled", Toast.LENGTH_SHORT).show()
@@ -102,9 +104,9 @@ fun rememberAppExternalActionsController(
                         autoPreampEnabled = active.autoPreampEnabled,
                         bands = active.bands
                     )
-                    if (shouldPromptPeqDspSwitch(
-                            wasPeqEnabled = settingsState.peqConfig.enabled,
-                            willEnablePeq = true,
+                    if (shouldPromptDspModeSwitchPolicy(
+                            wasModuleEnabled = settingsState.peqConfig.enabled,
+                            willEnableModule = true,
                             isHardwareVolumeEnabled = isHardwareVolumeEnabled
                         )
                     ) {
@@ -167,6 +169,7 @@ fun rememberAppExternalActionsController(
         val result = TrackDeleteHelper.deleteTracks(context, files)
         if (result.immediatelyDeletedFiles.isNotEmpty()) {
             playbackState.handleTracksDeleted(result.immediatelyDeletedFiles)
+            modalState.clearLibrarySelection()
         }
         if (result.pendingIntentSender != null) {
             pendingDeleteFiles = result.pendingFilesForPrompt

@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.ui.components.CyberBottomSheet
-import com.yuka.musicplayer.ui.components.GlyphDelete
+import com.yuka.musicplayer.ui.components.glyphs.GlyphDelete
 import com.yuka.musicplayer.ui.components.OtoDialogScaffold
 import com.yuka.musicplayer.ui.theme.ModernSansFont
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant

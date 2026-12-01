@@ -20,7 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuka.musicplayer.ui.components.TactileBox
+import com.yuka.musicplayer.ui.components.glyphs.TactileBox
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
 import com.yuka.musicplayer.ui.theme.OtoMotion
@@ -212,6 +212,7 @@ fun SettingsToggleRow(
 enum class SettingsSubPage(val title: String) {
     ROOT("Settings"),
     APPEARANCE("Appearance"),
+    NAVIGATION_BAR("Navigation Bar"),
     PLAYBACK_AUDIO("Playback & Audio"),
     SETUP("Setup & Permissions"),
     UPDATES("Updates"),

@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.dialogs
+package com.yuka.musicplayer.ui.dialogs.peq
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,13 +18,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuka.musicplayer.audio.PeqFilterType
-import com.yuka.musicplayer.ui.components.GlyphAdd
-import com.yuka.musicplayer.ui.components.GlyphFilterHighShelf
-import com.yuka.musicplayer.ui.components.GlyphFilterLowShelf
-import com.yuka.musicplayer.ui.components.GlyphFilterPeaking
-import com.yuka.musicplayer.ui.components.GlyphMinus
-import com.yuka.musicplayer.ui.components.TactileBox
+import com.yuka.musicplayer.audio.peq.PeqFilterType
+import com.yuka.musicplayer.ui.components.glyphs.GlyphAdd
+import com.yuka.musicplayer.ui.components.glyphs.GlyphFilterHighShelf
+import com.yuka.musicplayer.ui.components.glyphs.GlyphFilterLowShelf
+import com.yuka.musicplayer.ui.components.glyphs.GlyphFilterPeaking
+import com.yuka.musicplayer.ui.components.glyphs.GlyphMinus
+import com.yuka.musicplayer.ui.components.glyphs.TactileBox
 import com.yuka.musicplayer.ui.theme.LocalIsDarkTheme
 import com.yuka.musicplayer.ui.theme.ModernSansFont
 import com.yuka.musicplayer.ui.theme.m3OnSurface

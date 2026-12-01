@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.components
+package com.yuka.musicplayer.ui.components.nav
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -43,6 +43,7 @@ internal fun shouldClearFocusOnImeClose(wasImeVisible: Boolean, isImeVisible: Bo
  */
 fun Modifier.trackFocusBounds(onBoundsChanged: (Rect) -> Unit): Modifier =
     onGloballyPositioned { coords ->
+        if (!coords.isAttached) return@onGloballyPositioned
         onBoundsChanged(coords.boundsInRoot())
     }
 

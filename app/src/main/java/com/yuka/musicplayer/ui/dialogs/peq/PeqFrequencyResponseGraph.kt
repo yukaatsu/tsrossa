@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.dialogs
+package com.yuka.musicplayer.ui.dialogs.peq
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -16,8 +16,8 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
-import com.yuka.musicplayer.audio.PeqBand
-import com.yuka.musicplayer.audio.PeqEvaluator
+import com.yuka.musicplayer.audio.peq.PeqBand
+import com.yuka.musicplayer.audio.peq.PeqEvaluator
 import com.yuka.musicplayer.ui.theme.LocalIsDarkTheme
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.util.ColorContrastHelper

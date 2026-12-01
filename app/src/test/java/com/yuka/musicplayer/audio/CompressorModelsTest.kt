@@ -1,11 +1,11 @@
 package com.yuka.musicplayer.audio
 
-import android.content.SharedPreferences
 import com.yuka.musicplayer.audio.compressor.CompressorConfig
 import com.yuka.musicplayer.audio.compressor.CompressorEvaluator
 import com.yuka.musicplayer.audio.compressor.CompressorPreferencesHelper
 import com.yuka.musicplayer.audio.compressor.CompressorPresets
 import com.yuka.musicplayer.audio.compressor.CompressorUiHelper
+import com.yuka.musicplayer.testing.FakeSharedPreferences
 import com.yuka.musicplayer.ui.app.shouldPromptDspModeSwitch
 import com.yuka.musicplayer.ui.diagnostics.resolveDspPipelineStatusLabel
 import com.yuka.musicplayer.ui.diagnostics.resolveEffectiveOutputBitDepth
@@ -41,7 +41,7 @@ class CompressorModelsTest {
 
     @Test
     fun `default config is disabled and SharedPreferences round-trip preserves all fields`() {
-        val prefs = InMemorySharedPreferences()
+        val prefs = FakeSharedPreferences()
 
         // Default load MUST be OFF (enabled = false) so fresh installs preserve Bit-Perfect path
         val freshLoad = CompressorPreferencesHelper.load(prefs)
@@ -151,7 +151,7 @@ class CompressorModelsTest {
 
     @Test
     fun `saved custom profile round-trip persists independently from active preset switches`() {
-        val prefs = InMemorySharedPreferences()
+        val prefs = FakeSharedPreferences()
         val myConfig = CompressorConfig(
             enabled = true,
             selectedPresetId = CompressorPresets.CUSTOM_ID,
@@ -193,7 +193,7 @@ class CompressorModelsTest {
 
     @Test
     fun `saveCustomProfile clamps out-of-range values and sanitizes blank or oversized name`() {
-        val prefs = InMemorySharedPreferences()
+        val prefs = FakeSharedPreferences()
         val extremeConfig = CompressorConfig(
             enabled = false,
             selectedPresetId = "balanced",
@@ -227,7 +227,7 @@ class CompressorModelsTest {
 
     @Test
     fun `clearSavedCustomProfile deletes only saved slot without touching active config`() {
-        val prefs = InMemorySharedPreferences()
+        val prefs = FakeSharedPreferences()
         val activeCustom = CompressorConfig(
             enabled = true,
             selectedPresetId = CompressorPresets.CUSTOM_ID,
@@ -251,7 +251,7 @@ class CompressorModelsTest {
 
     @Test
     fun `loadSavedCustomProfile handles missing and corrupted JSON safely`() {
-        val prefs = InMemorySharedPreferences()
+        val prefs = FakeSharedPreferences()
         assertEquals(null, CompressorPreferencesHelper.loadSavedCustomProfile(prefs))
 
         prefs.edit().putString("comp_saved_custom_profile_json", "{not-valid-json").apply()
@@ -333,53 +333,5 @@ class CompressorModelsTest {
         }
         assertEquals(-42.0f, CompressorUiHelper.effectiveFloorThresholdMax(-36.0f), 1e-5f)
         assertEquals(-30.0f, CompressorUiHelper.effectiveFloorThresholdMax(-10.0f), 1e-5f)
-    }
-
-    private class InMemorySharedPreferences : SharedPreferences {
-        private val data = linkedMapOf<String, Any?>()
-
-        override fun getAll(): MutableMap<String, *> = data.toMutableMap()
-        override fun getString(key: String?, defValue: String?): String? = data[key] as? String ?: defValue
-        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? = defValues
-        override fun getInt(key: String?, defValue: Int): Int = data[key] as? Int ?: defValue
-        override fun getLong(key: String?, defValue: Long): Long = data[key] as? Long ?: defValue
-        override fun getFloat(key: String?, defValue: Float): Float = data[key] as? Float ?: defValue
-        override fun getBoolean(key: String?, defValue: Boolean): Boolean = data[key] as? Boolean ?: defValue
-        override fun contains(key: String?): Boolean = data.containsKey(key)
-        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
-            private val pending = linkedMapOf<String, Any?>()
-            private val removed = hashSetOf<String>()
-            private var clearAll = false
-
-            override fun putString(key: String?, value: String?): SharedPreferences.Editor = apply {
-                if (key != null) pending[key] = value
-            }
-            override fun putStringSet(key: String?, values: MutableSet<String>?): SharedPreferences.Editor = this
-            override fun putInt(key: String?, value: Int): SharedPreferences.Editor = apply {
-                if (key != null) pending[key] = value
-            }
-            override fun putLong(key: String?, value: Long): SharedPreferences.Editor = apply {
-                if (key != null) pending[key] = value
-            }
-            override fun putFloat(key: String?, value: Float): SharedPreferences.Editor = apply {
-                if (key != null) pending[key] = value
-            }
-            override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor = apply {
-                if (key != null) pending[key] = value
-            }
-            override fun remove(key: String?): SharedPreferences.Editor = apply {
-                if (key != null) removed.add(key)
-            }
-            override fun clear(): SharedPreferences.Editor = apply { clearAll = true }
-            override fun commit(): Boolean {
-                if (clearAll) data.clear()
-                removed.forEach { data.remove(it) }
-                data.putAll(pending)
-                return true
-            }
-            override fun apply() { commit() }
-        }
-        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
-        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
     }
 }

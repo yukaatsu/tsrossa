@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.model.SortField
 import com.yuka.musicplayer.model.SortOrder
 import com.yuka.musicplayer.ui.components.CyberBottomSheet
-import com.yuka.musicplayer.ui.components.GlyphCheck
+import com.yuka.musicplayer.ui.components.glyphs.GlyphCheck
 import com.yuka.musicplayer.ui.components.OtoGroupedCard
 import com.yuka.musicplayer.ui.components.OtoM3ESheetChrome
 import com.yuka.musicplayer.ui.components.OtoSectionEyebrow
@@ -35,7 +35,7 @@ fun LibrarySortModalSheet(
 ) {
     val accent = LocalAccentColor.current
     var selectedOrder by remember(currentOrder) { mutableStateOf(currentOrder) }
-    val sortFields = SortField.values()
+    val sortFields = remember { SortField.values().filter { it != SortField.ALBUM_ARTIST } }
 
     CyberBottomSheet(
         visible = visible,

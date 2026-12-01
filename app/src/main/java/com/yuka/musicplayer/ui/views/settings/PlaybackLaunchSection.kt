@@ -12,16 +12,27 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuka.musicplayer.ui.components.GlyphBolt
-import com.yuka.musicplayer.ui.components.GlyphEqualizer
-import com.yuka.musicplayer.ui.components.GlyphWarning
-import com.yuka.musicplayer.ui.components.TactileBox
+import com.yuka.musicplayer.model.ViewState
+import com.yuka.musicplayer.ui.components.glyphs.GlyphBolt
+import com.yuka.musicplayer.ui.components.glyphs.GlyphEqualizer
+import com.yuka.musicplayer.ui.components.glyphs.GlyphWarning
+import com.yuka.musicplayer.ui.components.glyphs.TactileBox
+import com.yuka.musicplayer.ui.navigation.DEFAULT_NAV_BAR_TABS
+import com.yuka.musicplayer.ui.navigation.MODULAR_PAGE_SET
+import com.yuka.musicplayer.ui.navigation.normalizeNavBarTabs
+import com.yuka.musicplayer.ui.navigation.resolveNavTabSpec
 import com.yuka.musicplayer.ui.theme.ModernSansFont
+import com.yuka.musicplayer.util.SamsungAudioEffectHelper
 
-internal fun normalizeDefaultLaunchScreen(rawScreen: String): String {
-    return when (rawScreen) {
-        "HOME", "LIBRARY", "FOLDERS", "PLAYLIST" -> rawScreen
-        else -> "HOME"
+internal fun normalizeDefaultLaunchScreen(
+    rawScreen: String,
+    attachedTabs: Set<ViewState> = MODULAR_PAGE_SET
+): String {
+    val parsed = runCatching { ViewState.valueOf(rawScreen) }.getOrNull()
+    return if (parsed != null && parsed in MODULAR_PAGE_SET && parsed in attachedTabs) {
+        parsed.name
+    } else {
+        ViewState.HOME.name
     }
 }
 
@@ -29,8 +40,11 @@ internal fun normalizeDefaultLaunchScreen(rawScreen: String): String {
 fun PlaybackLaunchSection(
     keepAwake: Boolean,
     onKeepAwakeChange: (Boolean) -> Unit,
+    keepAwakeOnLyrics: Boolean = true,
+    onKeepAwakeOnLyricsChange: (Boolean) -> Unit = {},
     defaultScreen: String,
     onDefaultScreenChange: (String) -> Unit,
+    navBarTabs: List<ViewState> = DEFAULT_NAV_BAR_TABS,
     usbBufferProfile: Int = 1,
     onUsbBufferProfileChange: (Int) -> Unit = {},
     isPeqActive: Boolean = false,
@@ -38,7 +52,7 @@ fun PlaybackLaunchSection(
     onOpenPeq: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val isSamsung = remember { com.yuka.musicplayer.util.SamsungAudioEffectHelper.isSamsungDevice() }
+    val isSamsung = remember { SamsungAudioEffectHelper.isSamsungDevice() }
 
     SettingsCard(title = "Playback & Audio Tuning") {
         SettingsToggleRow(
@@ -46,6 +60,15 @@ fun PlaybackLaunchSection(
             subtitle = "Prevent display timeout when audio is actively playing",
             isChecked = keepAwake,
             onCheckedChange = onKeepAwakeChange
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        SettingsToggleRow(
+            title = "Keep screen awake on lyrics",
+            subtitle = "Prevent display timeout whenever lyrics are visible on screen",
+            isChecked = keepAwakeOnLyrics,
+            onCheckedChange = onKeepAwakeOnLyricsChange
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -58,13 +81,11 @@ fun PlaybackLaunchSection(
         )
         Spacer(modifier = Modifier.height(8.dp))
 
-        val screens = listOf(
-            "HOME" to "Home",
-            "LIBRARY" to "Songs",
-            "FOLDERS" to "Folders",
-            "PLAYLIST" to "Playlists"
-        )
-        val currentScreen = normalizeDefaultLaunchScreen(defaultScreen)
+        val resolvedTabs = normalizeNavBarTabs(navBarTabs)
+        val screens = resolvedTabs.map { state ->
+            state.name to resolveNavTabSpec(state).label
+        }
+        val currentScreen = normalizeDefaultLaunchScreen(defaultScreen, resolvedTabs.toSet())
         SettingsSegmentedControl(
             items = screens,
             selectedItem = currentScreen,
@@ -142,10 +163,10 @@ fun PlaybackLaunchSection(
             TactileBox(
                 onClick = onOpenPeq,
                 pressedScale = 0.92f,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(com.yuka.musicplayer.ui.theme.LocalAccentColor.current.copy(alpha = 0.15f))
-                    .padding(horizontal = 14.dp, vertical = 7.dp)
             ) {
                 Text(
                     text = "OPEN EQ",
@@ -190,12 +211,12 @@ fun PlaybackLaunchSection(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 TactileBox(
-                    onClick = { com.yuka.musicplayer.util.SamsungAudioEffectHelper.openSoundQualitySettings(context) },
+                    onClick = { SamsungAudioEffectHelper.openSoundQualitySettings(context) },
                     pressedScale = 0.90f,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(Color(0xFFFFB300).copy(alpha = 0.25f))
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = "SETUP",

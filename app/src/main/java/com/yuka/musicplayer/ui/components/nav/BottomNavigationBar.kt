@@ -1,6 +1,7 @@
-package com.yuka.musicplayer.ui.components
+package com.yuka.musicplayer.ui.components.nav
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,28 +28,55 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.model.ViewState
+import com.yuka.musicplayer.ui.navigation.DEFAULT_NAV_BAR_TABS
+import com.yuka.musicplayer.ui.navigation.normalizeNavBarTabs
+import com.yuka.musicplayer.ui.navigation.resolveNavTabSpec
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.OtoBodyFont
+import com.yuka.musicplayer.ui.theme.OtoMotion
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
 import com.yuka.musicplayer.ui.theme.m3SurfaceContainer
-
-private val NavDestinations = listOf(
-    ViewState.HOME to "Home",
-    ViewState.LIBRARY to "Songs",
-    ViewState.FOLDERS to "Folders",
-    ViewState.PLAYLIST to "Playlists"
-)
+import com.yuka.musicplayer.ui.components.glyphs.GlyphAlbum
+import com.yuka.musicplayer.ui.components.glyphs.GlyphArtist
+import com.yuka.musicplayer.ui.components.glyphs.GlyphFolder
+import com.yuka.musicplayer.ui.components.glyphs.GlyphHome
+import com.yuka.musicplayer.ui.components.glyphs.GlyphLibrary
+import com.yuka.musicplayer.ui.components.glyphs.GlyphNowPlaying
+import com.yuka.musicplayer.ui.components.glyphs.GlyphPlaylists
+import com.yuka.musicplayer.ui.components.glyphs.GlyphSignalPulse
+import kotlin.math.abs
 
 private val ActivePillShape = RoundedCornerShape(15.dp)
 
-private fun resolveDestinationIndex(view: ViewState): Int {
-    val idx = NavDestinations.indexOfFirst { it.first == view }
+@Composable
+internal fun ModularTabGlyph(
+    viewState: ViewState,
+    color: Color,
+    filled: Boolean,
+    modifier: Modifier = Modifier.size(21.dp)
+) {
+    when (viewState) {
+        ViewState.HOME -> GlyphHome(color = color, modifier = modifier, filled = filled)
+        ViewState.LIBRARY -> GlyphLibrary(color = color, modifier = modifier, filled = filled)
+        ViewState.FOLDERS -> GlyphFolder(color = color, modifier = modifier, filled = filled)
+        ViewState.PLAYLIST -> GlyphPlaylists(color = color, modifier = modifier, filled = filled)
+        ViewState.STATISTICS -> GlyphSignalPulse(color = color, modifier = modifier)
+        ViewState.ARTISTS -> GlyphArtist(color = color, modifier = modifier, filled = filled)
+        ViewState.ALBUMS -> GlyphAlbum(color = color, modifier = modifier, filled = filled)
+        else -> GlyphNowPlaying(color = color, modifier = modifier)
+    }
+}
+
+private fun resolveDestinationIndex(view: ViewState, activeTabs: List<ViewState>): Int {
+    val idx = activeTabs.indexOf(view)
     return if (idx >= 0) idx else 0
 }
 
@@ -60,17 +88,19 @@ private fun resolveDestinationIndex(view: ViewState): Int {
 @Composable
 fun BottomNavigationBar(
     currentView: ViewState,
+    activeTabs: List<ViewState> = DEFAULT_NAV_BAR_TABS,
     onNavClick: (ViewState) -> Unit
 ) {
     val accent = LocalAccentColor.current
     val navBarBg = m3SurfaceContainer().copy(alpha = 1f)
     val inactiveColor = m3OnSurfaceVariant()
+    val resolvedTabs = remember(activeTabs) { normalizeNavBarTabs(activeTabs) }
 
     var optimisticSelectedView by remember(currentView) { mutableStateOf(currentView) }
-    val targetIndex = resolveDestinationIndex(optimisticSelectedView)
+    val targetIndex = resolveDestinationIndex(optimisticSelectedView, resolvedTabs)
     val indicatorIndexAnim = remember { Animatable(targetIndex.toFloat()) }
 
-    LaunchedEffect(targetIndex) {
+    LaunchedEffect(targetIndex, resolvedTabs) {
         indicatorIndexAnim.animateTo(
             targetValue = targetIndex.toFloat(),
             animationSpec = spring(dampingRatio = 0.84f, stiffness = 680f)
@@ -89,19 +119,22 @@ fun BottomNavigationBar(
                 .height(74.dp)
                 .padding(horizontal = 8.dp)
         ) {
-            val slotWidthDp = maxWidth / NavDestinations.size
+            val slotWidthDp = maxWidth / resolvedTabs.size.coerceAtLeast(1)
             val pillWidthDp = 56.dp
 
             // Single shared GPU-translated active indicator pill (0 recompositions per frame)
             Box(
                 modifier = Modifier
-                    .padding(top = 11.dp)
+                    .padding(top = 13.dp)
                     .width(pillWidthDp)
                     .height(30.dp)
                     .graphicsLayer {
                         val slotPx = slotWidthDp.toPx()
                         val pillPx = pillWidthDp.toPx()
-                        translationX = (indicatorIndexAnim.value * slotPx) + ((slotPx - pillPx) * 0.5f)
+                        val currentIndex = indicatorIndexAnim.value.coerceIn(0f, (resolvedTabs.size - 1).coerceAtLeast(0).toFloat())
+                        val travelDist = abs(targetIndex.toFloat() - currentIndex).coerceIn(0f, 1f)
+                        translationX = (currentIndex * slotPx) + ((slotPx - pillPx) * 0.5f)
+                        scaleX = 1f + travelDist * 0.14f
                     }
                     .background(accent.copy(alpha = 0.20f), ActivePillShape)
             )
@@ -113,16 +146,22 @@ fun BottomNavigationBar(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                NavDestinations.forEach { (view, label) ->
+                resolvedTabs.forEach { view ->
+                    val label = resolveNavTabSpec(view).label
                     val isSelected = optimisticSelectedView == view
                     val interactionSource = remember { MutableInteractionSource() }
                     val isPressed by interactionSource.collectIsPressedAsState()
+                    val pressScale by animateFloatAsState(
+                        targetValue = if (isPressed) 0.92f else 1f,
+                        animationSpec = OtoMotion.TactileSpring,
+                        label = "navItemPress"
+                    )
 
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .graphicsLayer {
-                                val s = if (isPressed) 0.92f else 1f
+                                val s = pressScale
                                 scaleX = s
                                 scaleY = s
                             }
@@ -149,13 +188,12 @@ fun BottomNavigationBar(
                                 contentAlignment = Alignment.Center
                             ) {
                                 val iconColor = if (isSelected) accent else inactiveColor
-                                when (view) {
-                                    ViewState.HOME -> GlyphHome(color = iconColor, modifier = Modifier.size(21.dp), filled = isSelected)
-                                    ViewState.LIBRARY -> GlyphLibrary(color = iconColor, modifier = Modifier.size(21.dp), filled = isSelected)
-                                    ViewState.FOLDERS -> GlyphFolder(color = iconColor, modifier = Modifier.size(21.dp), filled = isSelected)
-                                    ViewState.PLAYLIST -> GlyphPlaylists(color = iconColor, modifier = Modifier.size(21.dp))
-                                    else -> GlyphNowPlaying(color = iconColor, modifier = Modifier.size(21.dp))
-                                }
+                                ModularTabGlyph(
+                                    viewState = view,
+                                    color = iconColor,
+                                    filled = isSelected,
+                                    modifier = Modifier.size(21.dp)
+                                )
                             }
 
                             Box(
@@ -169,7 +207,8 @@ fun BottomNavigationBar(
                                     fontFamily = OtoBodyFont,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                     textAlign = TextAlign.Center,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

@@ -17,9 +17,9 @@
 }
 
 # 3. Jaga model data PEQ & TrackInfo
--keep class com.yuka.musicplayer.audio.PeqBand { *; }
--keep class com.yuka.musicplayer.audio.PeqConfiguration { *; }
--keep class com.yuka.musicplayer.audio.UserPeqPreset { *; }
+-keep class com.yuka.musicplayer.audio.peq.PeqBand { *; }
+-keep class com.yuka.musicplayer.audio.peq.PeqConfiguration { *; }
+-keep class com.yuka.musicplayer.audio.peq.UserPeqPreset { *; }
 
 # 4. Abaikan warning refleksi Hidden API Android AudioSystem di PhoneSpeakerRoutingCoordinator
 -dontwarn android.media.AudioSystem

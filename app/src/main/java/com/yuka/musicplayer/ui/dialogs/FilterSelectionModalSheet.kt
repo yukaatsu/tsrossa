@@ -14,14 +14,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.ui.components.*
+import com.yuka.musicplayer.ui.components.glyphs.*
 import com.yuka.musicplayer.ui.theme.*
 import com.yuka.musicplayer.util.FuzzySearchHelper
+import com.yuka.musicplayer.util.SearchScoringEngine
 
 @Composable
 fun FilterSelectionModalSheet(
@@ -39,7 +40,7 @@ fun FilterSelectionModalSheet(
             options
         } else {
             FuzzySearchHelper.rankItems(options, searchQuery) { (label, _) ->
-                listOf(FuzzySearchHelper.WeightedField(label, weight = 1.0, allowFuzzy = false))
+                listOf(SearchScoringEngine.WeightedField(label, weight = 1.0, allowFuzzy = false))
             }
         }
     }

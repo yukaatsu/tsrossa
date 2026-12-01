@@ -11,12 +11,18 @@ internal data class HomeBentoRowMetrics(
     val requiredContentHeightDp: Float
 )
 
+internal object BentoGridTokens {
+    const val GUTTER_DP = 10f
+    const val OUTER_RADIUS_DP = 22f
+    const val INNER_PILL_RADIUS_DP = 14f
+}
+
 /**
- * Pure-Kotlin layout metrics for Home Bento hero row so "Songs" and "Folders" labels
+ * Pure-Kotlin layout metrics for Home Bento hero & duo rows so cards and labels
  * never clip across default or elevated system font scales.
  */
 internal object HomeBentoMetrics {
-    const val TILE_GAP_DP = 10f
+    const val TILE_GAP_DP = BentoGridTokens.GUTTER_DP
     const val TILE_VERTICAL_PADDING_DP = 10f
     const val ICON_SIZE_DP = 17f
     const val ICON_TO_COUNT_GAP_DP = 4f
@@ -38,5 +44,10 @@ internal object HomeBentoMetrics {
             tileInnerHeightDp = actualTileInner,
             requiredContentHeightDp = requiredContent
         )
+    }
+
+    fun computeBentoDuoRowHeightDp(fontScale: Float): Float {
+        val safeFontScale = fontScale.coerceIn(0.85f, 1.50f)
+        return (68f + 60f * safeFontScale).coerceAtLeast(128f)
     }
 }

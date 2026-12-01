@@ -1,7 +1,5 @@
-package com.yuka.musicplayer.ui.dialogs
+package com.yuka.musicplayer.ui.dialogs.peq
 
-import android.content.Intent
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,23 +26,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuka.musicplayer.audio.PeqConfiguration
-import com.yuka.musicplayer.audio.PeqPreferencesHelper
-import com.yuka.musicplayer.audio.UserPeqPreset
-import com.yuka.musicplayer.ui.components.GlyphClipboard
-import com.yuka.musicplayer.ui.components.GlyphClose
-import com.yuka.musicplayer.ui.components.GlyphDownloadSimple
-import com.yuka.musicplayer.ui.components.GlyphFloppyDisk
-import com.yuka.musicplayer.ui.components.GlyphFolderOpen
-import com.yuka.musicplayer.ui.components.GlyphShareNetwork
-import com.yuka.musicplayer.ui.components.GlyphUploadSimple
+import com.yuka.musicplayer.audio.peq.PeqConfiguration
+import com.yuka.musicplayer.audio.peq.UserPeqPreset
+import com.yuka.musicplayer.ui.components.glyphs.GlyphClipboard
+import com.yuka.musicplayer.ui.components.glyphs.GlyphClose
+import com.yuka.musicplayer.ui.components.glyphs.GlyphDownloadSimple
+import com.yuka.musicplayer.ui.components.glyphs.GlyphFloppyDisk
+import com.yuka.musicplayer.ui.components.glyphs.GlyphFolderOpen
+import com.yuka.musicplayer.ui.components.glyphs.GlyphShareNetwork
+import com.yuka.musicplayer.ui.components.glyphs.GlyphUploadSimple
+import com.yuka.musicplayer.ui.state.PeqPresetShareCoordinator
 import com.yuka.musicplayer.ui.theme.LocalIsDarkTheme
 import com.yuka.musicplayer.ui.theme.ModernSansFont
 import com.yuka.musicplayer.ui.theme.OtoMonoFont
@@ -70,7 +66,6 @@ internal fun PeqExportImportCard(
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
-    val clipboardManager = LocalClipboardManager.current
     val isDark = LocalIsDarkTheme.current
     val onSurfaceColor = m3OnSurface()
     val onAccent = ColorContrastHelper.getOnAccentColor(accentColor)
@@ -78,7 +73,7 @@ internal fun PeqExportImportCard(
     var manualInputText by remember { mutableStateOf("") }
 
     val presetToExport = remember(activeUserPreset, config) {
-        activeUserPreset ?: PeqPreferencesHelper.createPresetFromCurrentConfig("Custom EQ", config)
+        PeqPresetShareCoordinator.resolvePresetToExport(activeUserPreset, config)
     }
 
     Column(
@@ -128,7 +123,6 @@ internal fun PeqExportImportCard(
             }
         }
 
-        // --- SECTION 1: EXPORT ---
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -161,125 +155,58 @@ internal fun PeqExportImportCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 1. Copy Share Code
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(accentColor)
-                        .clickable {
-                            val code = PeqPreferencesHelper.exportPresetToShareCode(presetToExport)
-                            clipboardManager.setText(AnnotatedString(code))
-                            Toast.makeText(context, "Copied '${presetToExport.name}' code to Clipboard!", Toast.LENGTH_SHORT).show()
-                        }
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    GlyphClipboard(color = onAccent, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "Copy",
-                        color = onAccent,
-                        fontSize = 11.5.sp,
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                PeqCardActionButton(
+                    label = "Copy",
+                    bgColor = accentColor,
+                    textColor = onAccent,
+                    modifier = Modifier.weight(1f),
+                    onClick = { PeqPresetShareCoordinator.copyShareCode(context, presetToExport) },
+                    icon = { GlyphClipboard(color = onAccent, modifier = Modifier.size(15.dp)) }
+                )
 
-                // 2. Android Share Intent
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(m3SurfaceContainerHigh())
-                        .border(1.dp, accentColor.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                        .clickable {
-                            val code = PeqPreferencesHelper.exportPresetToShareCode(presetToExport)
-                            val sendIntent = Intent().apply {
-                                action = Intent.ACTION_SEND
-                                putExtra(Intent.EXTRA_TEXT, code)
-                                type = "text/plain"
-                            }
-                            val shareIntent = Intent.createChooser(sendIntent, "Share PEQ Preset (${presetToExport.name})")
-                            context.startActivity(shareIntent)
-                        }
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    GlyphShareNetwork(color = accentColor, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "Share",
-                        color = accentColor,
-                        fontSize = 11.5.sp,
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                PeqCardActionButton(
+                    label = "Share",
+                    bgColor = m3SurfaceContainerHigh(),
+                    textColor = accentColor,
+                    borderColor = accentColor.copy(alpha = 0.4f),
+                    modifier = Modifier.weight(1f),
+                    onClick = { PeqPresetShareCoordinator.sharePresetCode(context, presetToExport) },
+                    icon = { GlyphShareNetwork(color = accentColor, modifier = Modifier.size(15.dp)) }
+                )
 
-                // 3. Export File .json
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(m3SurfaceContainerHigh())
-                        .border(1.dp, subtleBorder, RoundedCornerShape(10.dp))
-                        .clickable {
-                            val jsonStr = PeqPreferencesHelper.exportPresetsToJsonString(listOf(presetToExport))
-                            val safeName = presetToExport.name.replace("[^a-zA-Z0-9_-]".toRegex(), "_")
-                            onExportJsonFile(jsonStr, "peq_${safeName}.json")
-                        }
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    GlyphFloppyDisk(color = onSurfaceColor, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = ".json",
-                        color = onSurfaceColor,
-                        fontSize = 11.5.sp,
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                PeqCardActionButton(
+                    label = ".json",
+                    bgColor = m3SurfaceContainerHigh(),
+                    textColor = onSurfaceColor,
+                    borderColor = subtleBorder,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        val (jsonStr, fileName) = PeqPresetShareCoordinator.buildSinglePresetJsonExport(presetToExport)
+                        onExportJsonFile(jsonStr, fileName)
+                    },
+                    icon = { GlyphFloppyDisk(color = onSurfaceColor, modifier = Modifier.size(15.dp)) }
+                )
             }
 
             if (allUserPresets.size > 1) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(m3SurfaceContainerLow())
-                        .border(0.8.dp, subtleBorder, RoundedCornerShape(10.dp))
-                        .clickable {
-                            val jsonStr = PeqPreferencesHelper.exportPresetsToJsonString(allUserPresets)
-                            onExportJsonFile(jsonStr, "peq_all_presets.json")
-                        }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    GlyphUploadSimple(color = m3OnSurfaceVariant(), modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Backup All Presets (${allUserPresets.size}) to .json",
-                        color = m3OnSurfaceVariant(),
-                        fontSize = 11.5.sp,
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+                PeqCardActionButton(
+                    label = "Backup All Presets (${allUserPresets.size}) to .json",
+                    bgColor = m3SurfaceContainerLow(),
+                    textColor = m3OnSurfaceVariant(),
+                    borderColor = subtleBorder,
+                    borderWidthDp = 0.8f,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val (jsonStr, fileName) = PeqPresetShareCoordinator.buildAllPresetsJsonExport(allUserPresets)
+                        onExportJsonFile(jsonStr, fileName)
+                    },
+                    icon = { GlyphUploadSimple(color = m3OnSurfaceVariant(), modifier = Modifier.size(15.dp)) }
+                )
             }
         }
 
-        // --- SECTION 2: IMPORT ---
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -312,62 +239,28 @@ internal fun PeqExportImportCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 1. One-click Paste & Import from Clipboard
-                Row(
-                    modifier = Modifier
-                        .weight(1.3f)
-                        .heightIn(min = 40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(accentColor)
-                        .clickable {
-                            val clipData = clipboardManager.getText()?.text ?: ""
-                            if (clipData.isNotBlank()) {
-                                onImportText(clipData)
-                            } else {
-                                Toast.makeText(context, "Clipboard is empty! Copy a preset code first.", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    GlyphClipboard(color = onAccent, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Paste Clipboard",
-                        color = onAccent,
-                        fontSize = 11.5.sp,
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                PeqCardActionButton(
+                    label = "Paste Clipboard",
+                    bgColor = accentColor,
+                    textColor = onAccent,
+                    modifier = Modifier.weight(1.3f),
+                    onClick = {
+                        PeqPresetShareCoordinator.readClipboardOrWarn(context)?.let(onImportText)
+                    },
+                    icon = { GlyphClipboard(color = onAccent, modifier = Modifier.size(15.dp)) }
+                )
 
-                // 2. Import File .json
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(m3SurfaceContainerHigh())
-                        .border(1.dp, accentColor.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                        .clickable(onClick = onImportJsonFile)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    GlyphFolderOpen(color = accentColor, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "JSON File",
-                        color = accentColor,
-                        fontSize = 11.5.sp,
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                PeqCardActionButton(
+                    label = "JSON File",
+                    bgColor = m3SurfaceContainerHigh(),
+                    textColor = accentColor,
+                    borderColor = accentColor.copy(alpha = 0.4f),
+                    modifier = Modifier.weight(1f),
+                    onClick = onImportJsonFile,
+                    icon = { GlyphFolderOpen(color = accentColor, modifier = Modifier.size(15.dp)) }
+                )
             }
 
-            // Optional Manual text field
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -401,28 +294,58 @@ internal fun PeqExportImportCard(
             }
 
             if (manualInputText.isNotBlank()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(accentColor)
-                        .clickable { onImportText(manualInputText.trim()) }
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    GlyphDownloadSimple(color = onAccent, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Import Typed Code",
-                        color = onAccent,
-                        fontSize = 12.sp,
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                PeqCardActionButton(
+                    label = "Import Typed Code",
+                    bgColor = accentColor,
+                    textColor = onAccent,
+                    fontSizeSp = 12f,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onImportText(manualInputText.trim()) },
+                    icon = { GlyphDownloadSimple(color = onAccent, modifier = Modifier.size(15.dp)) }
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun PeqCardActionButton(
+    label: String,
+    bgColor: Color,
+    textColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    borderColor: Color? = null,
+    borderWidthDp: Float = 1f,
+    fontWeight: FontWeight = FontWeight.Bold,
+    fontSizeSp: Float = 11.5f,
+    icon: @Composable () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .heightIn(min = 40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bgColor)
+            .then(
+                if (borderColor != null) {
+                    Modifier.border(borderWidthDp.dp, borderColor, RoundedCornerShape(10.dp))
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        icon()
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = fontSizeSp.sp,
+            fontFamily = ModernSansFont,
+            fontWeight = fontWeight
+        )
     }
 }

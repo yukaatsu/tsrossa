@@ -2,17 +2,20 @@ package com.yuka.musicplayer
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.core.view.WindowCompat
 import com.yuka.musicplayer.audio.AudioPlayerManager
-import com.yuka.musicplayer.ui.app.KewApp
+import com.yuka.musicplayer.ui.app.TsrossaApp
 import com.yuka.musicplayer.util.AlbumArtThumbnailCache
 
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 
         // Prevent launcher bug where opening app creates a duplicate MainActivity instance
         if (!isTaskRoot && intent.hasCategory(Intent.CATEGORY_LAUNCHER) && intent.action != null && intent.action == Intent.ACTION_MAIN) {
@@ -24,7 +27,7 @@ class MainActivity : ComponentActivity() {
         AlbumArtThumbnailCache.init(applicationContext)
 
         setContent {
-            KewApp(AudioPlayerManager.audioEngine)
+            TsrossaApp(AudioPlayerManager.audioEngine)
         }
     }
 
@@ -64,10 +67,7 @@ class MainActivity : ComponentActivity() {
                 (AudioPlayerManager.isInitialized && AudioPlayerManager.audioEngine.isPlaying())
             if (!isStillPlaying && !hasActiveTrack) {
                 android.util.Log.i("MainActivity", "onDestroy: Activity is finishing and no track active. Stopping AudioForegroundService.")
-                val stopIntent = Intent(this, com.yuka.musicplayer.audio.AudioForegroundService::class.java).apply {
-                    action = com.yuka.musicplayer.audio.AudioForegroundService.ACTION_STOP
-                }
-                startService(stopIntent)
+                stopService(Intent(this, com.yuka.musicplayer.audio.AudioForegroundService::class.java))
             }
         }
     }

@@ -1,25 +1,18 @@
 package com.yuka.musicplayer.ui.views
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.yuka.musicplayer.data.stats.PlaybackStatsSnapshot
 import com.yuka.musicplayer.model.FolderBrowserSlice
+import com.yuka.musicplayer.model.LibraryCatalogProjection
 import com.yuka.musicplayer.model.LibraryTabMode
 import com.yuka.musicplayer.model.Playlist
 import com.yuka.musicplayer.model.RepeatMode
@@ -28,60 +21,42 @@ import com.yuka.musicplayer.model.SortField
 import com.yuka.musicplayer.model.SortOrder
 import com.yuka.musicplayer.model.TrackInfo
 import com.yuka.musicplayer.model.ViewState
-import com.yuka.musicplayer.player.PrecomputedFlatLibrary
-import com.yuka.musicplayer.ui.theme.OtoMotion
+import com.yuka.musicplayer.ui.state.PrecomputedFlatLibrary
+import com.yuka.musicplayer.ui.common.StableList
+import com.yuka.musicplayer.ui.common.StableMap
+import com.yuka.musicplayer.ui.common.StableRef
+import com.yuka.musicplayer.ui.common.StableSet
+import com.yuka.musicplayer.ui.navigation.DEFAULT_NAV_BAR_TABS
+import com.yuka.musicplayer.ui.navigation.KeepAliveTabLayout
+import com.yuka.musicplayer.ui.navigation.LocalActiveMainTabState
+import com.yuka.musicplayer.ui.navigation.normalizeNavBarTabs
+import com.yuka.musicplayer.ui.navigation.resolveTabPageIndex
 import java.io.File
-
-internal const val MAIN_PAGER_PAGE_COUNT = 4
-
-private val MainTabOrder = listOf(
-    ViewState.HOME,
-    ViewState.LIBRARY,
-    ViewState.FOLDERS,
-    ViewState.PLAYLIST
-)
+import com.yuka.musicplayer.ui.views.catalog.AlbumsOverlayScreen
+import com.yuka.musicplayer.ui.views.catalog.ArtistsOverlayScreen
+import com.yuka.musicplayer.ui.views.home.HomeBentoState
+import com.yuka.musicplayer.ui.views.home.HomeDashboardView
+import com.yuka.musicplayer.ui.views.library.LibraryView
+import com.yuka.musicplayer.ui.views.playlist.PlaylistView
+import com.yuka.musicplayer.ui.views.stats.StatisticsView
 
 @Immutable
-internal data class StableList<T>(val items: List<T>) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is StableList<*>) return false
-        return items === other.items || items == other.items
-    }
-
-    override fun hashCode(): Int = items.hashCode()
-}
-
-@Immutable
-internal data class StableSet<T>(val items: Set<T>) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is StableSet<*>) return false
-        return items === other.items || items == other.items
-    }
-
-    override fun hashCode(): Int = items.hashCode()
-}
-
-@Immutable
-internal data class StableMap<K, V>(val items: Map<K, V>) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is StableMap<*, *>) return false
-        return items === other.items || items == other.items
-    }
-
-    override fun hashCode(): Int = items.hashCode()
-}
-
-@Immutable
-internal data class StableRef<T>(val value: T)
-
-@Immutable
-internal data class AppTabActions(
+internal data class HomeActions(
+    val onOpenStatistics: () -> Unit = {},
+    val onOpenAlbumDetail: (String) -> Unit = {},
+    val onOpenAlbumsOverlay: () -> Unit = {},
+    val onPlayTracksSequential: (List<ScannedMusicItem>) -> Unit = {},
     val onOpenPeq: () -> Unit = {},
     val onNavigateToTab: (ViewState) -> Unit = {},
     val onOpenPlaylistDetail: (String) -> Unit = {},
+    val onShuffleLibrary: () -> Unit = {},
+    val onOpenQuickMix: () -> Unit = {},
+    val onSelectLibraryItem: (ScannedMusicItem) -> Unit = {},
+    val onTrackActionTarget: (File) -> Unit = {}
+)
+
+@Immutable
+internal data class LibraryActions(
     val onRequestAllFilesAccess: () -> Unit = {},
     val onChangeDirectory: () -> Unit = {},
     val onSelectSortField: (SortField, SortOrder) -> Unit = { _, _ -> },
@@ -89,11 +64,16 @@ internal data class AppTabActions(
     val onRefreshLibrary: () -> Unit = {},
     val onTrackActionTarget: (File) -> Unit = {},
     val onSelectLibraryItem: (ScannedMusicItem) -> Unit = {},
+    val onSelectFolderTrack: (ScannedMusicItem, List<File>) -> Unit = { _, _ -> },
     val onPlayFolderTracks: (List<File>, Boolean) -> Unit = { _, _ -> },
     val onSelectionModeChange: (Boolean) -> Unit = {},
     val onSelectedFilePathsChange: (Set<String>) -> Unit = {},
     val onVisibleSelectablePathsChanged: (List<String>) -> Unit = {},
-    val onConsumedInitialSelectedFile: () -> Unit = {},
+    val onConsumedInitialSelectedFile: () -> Unit = {}
+)
+
+@Immutable
+internal data class PlaylistActions(
     val onSelectPlaylistTab: (String) -> Unit = {},
     val onCreatePlaylistClick: () -> Unit = {},
     val onRenamePlaylistClick: (Playlist) -> Unit = {},
@@ -106,38 +86,56 @@ internal data class AppTabActions(
     val onPlayPlaylistSequential: (Playlist) -> Unit = {},
     val onPlayPlaylistShuffled: (Playlist) -> Unit = {},
     val onTogglePinPlaylist: (Playlist) -> Unit = {},
+    val onTrackActionTarget: (File) -> Unit = {},
     val onConsumedPendingOpenPlaylistId: () -> Unit = {},
-    val onActiveDetailPlaylistChanged: (String?) -> Unit = {}
+    val onActiveDetailPlaylistChanged: (String?) -> Unit = {},
+    val onToggleTrackSelection: (String) -> Unit = {},
+    val onSelectedFilePathsChange: (Set<String>) -> Unit = {},
+    val onCloseSelection: () -> Unit = {},
+    val onVisibleSelectablePathsChanged: (List<String>) -> Unit = {}
 )
 
-/**
- * Maps the active [ViewState] to its corresponding 4-tab index:
- * 0 = HOME, 1 = LIBRARY (Songs), 2 = FOLDERS, 3 = PLAYLIST.
- * Non-tab states (TRACK, SETTINGS) preserve [currentPage].
- */
+@Immutable
+internal data class ModularBrowseActions(
+    val onOpenAlbum: (String) -> Unit = {},
+    val onOpenArtist: (String) -> Unit = {},
+    val onClearBrowseDetail: () -> Unit = {},
+    val onOpenEmbeddedAlbum: (String) -> Unit = {},
+    val onOpenEmbeddedArtist: (String) -> Unit = {},
+    val onClearEmbeddedAlbum: () -> Unit = {},
+    val onClearEmbeddedArtist: () -> Unit = {},
+    val onPlayCatalogTrack: (ScannedMusicItem, List<ScannedMusicItem>) -> Unit = { _, _ -> },
+    val onPlayCatalogTracks: (List<ScannedMusicItem>, Boolean) -> Unit = { _, _ -> },
+    val onBulkAddToPlaylist: (List<File>) -> Unit = {},
+    val onBulkDelete: (List<File>) -> Unit = {}
+)
+
+@Immutable
+internal data class AppTabActions(
+    val home: HomeActions = HomeActions(),
+    val library: LibraryActions = LibraryActions(),
+    val playlist: PlaylistActions = PlaylistActions(),
+    val modular: ModularBrowseActions = ModularBrowseActions()
+)
+
 internal fun resolvePagerTargetPage(
     viewState: ViewState,
     currentPage: Int
-): Int {
-    return when (viewState) {
-        ViewState.HOME -> 0
-        ViewState.LIBRARY -> 1
-        ViewState.FOLDERS -> 2
-        ViewState.PLAYLIST -> 3
-        else -> currentPage.coerceIn(0, MAIN_PAGER_PAGE_COUNT - 1)
-    }
-}
+): Int = resolveTabPageIndex(viewState, currentPage)
 
 /**
- * Top-level 4-destination Oto Music navigation host using SaveableStateHolder + KeepAliveTabLayout
- * with strict Compose 1.5.3 stability (@Immutable wrappers + per-tab slot isolation) so switching
- * tabs never triggers multi-tab recomposition storms.
+ * Top-level modular 2..4 destination Oto Music navigation host using SaveableStateHolder + KeepAliveTabLayout.
  */
 @Composable
 internal fun AppScreenContent(
     activeTab: ViewState,
+    activeNavTabs: List<ViewState> = DEFAULT_NAV_BAR_TABS,
     actions: AppTabActions,
     homeBentoState: HomeBentoState,
+    statsSnapshot: PlaybackStatsSnapshot = PlaybackStatsSnapshot.EMPTY,
+    catalogProjection: LibraryCatalogProjection = LibraryCatalogProjection.EMPTY,
+    connectedDacName: String = "",
+    isDacConnected: Boolean = false,
     isPeqActive: Boolean,
     isCompressorActive: Boolean,
     musicRootDirectory: StableRef<File>,
@@ -147,7 +145,6 @@ internal fun AppScreenContent(
     isAllFilesAccessGranted: Boolean,
     currentTrack: StableRef<TrackInfo?>,
     playlistSet: StableSet<String>,
-    searchQuery: String,
     librarySortField: SortField,
     librarySortOrder: SortOrder,
     isSelectionMode: Boolean,
@@ -163,89 +160,178 @@ internal fun AppScreenContent(
     precomputedFlatLibrary: PrecomputedFlatLibrary?,
     isNowPlayingVisible: Boolean,
     pendingOpenPlaylistId: String?,
+    playlistTabReselectNonce: Int = 0,
+    embeddedArtistDetailKey: String? = null,
+    embeddedAlbumDetailKey: String? = null,
+    isSearchOpen: Boolean = false,
     topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier
 ) {
     val saveableStateHolder = rememberSaveableStateHolder()
-    val safeTab = when (activeTab) {
-        ViewState.HOME, ViewState.LIBRARY, ViewState.FOLDERS, ViewState.PLAYLIST -> activeTab
-        else -> ViewState.HOME
-    }
+    val resolvedTabs = remember(activeNavTabs) { normalizeNavBarTabs(activeNavTabs) }
+    val safeTab = if (activeTab in resolvedTabs) activeTab else ViewState.HOME
+    val activeTabState = rememberUpdatedState(safeTab)
 
-    KeepAliveTabLayout(
-        activeTab = safeTab,
-        saveableStateHolder = saveableStateHolder,
-        modifier = modifier.fillMaxSize()
-    ) { tab ->
-        when (tab) {
-            ViewState.HOME -> HomeTabSlot(
-                scannedItems = scannedItems,
-                playlists = playlists,
-                currentTrack = currentTrack,
-                isPeqActive = isPeqActive,
-                isCompressorActive = isCompressorActive,
-                homeBentoState = homeBentoState,
-                actions = actions,
-                topContentPadding = topContentPadding,
-                bottomContentPadding = bottomContentPadding
-            )
-            ViewState.LIBRARY -> LibrarySongsTabSlot(
-                musicRootDirectory = musicRootDirectory,
-                scannedItems = scannedItems,
-                isScanningLibrary = isScanningLibrary,
-                isMusicDirectoryConfigured = isMusicDirectoryConfigured,
-                isAllFilesAccessGranted = isAllFilesAccessGranted,
-                currentTrack = currentTrack,
-                playlistSet = playlistSet,
-                searchQuery = searchQuery,
-                librarySortField = librarySortField,
-                librarySortOrder = librarySortOrder,
-                initialSelectedFile = initialSelectedFile,
-                isNowPlayingVisible = isNowPlayingVisible,
-                isSelectionMode = isSelectionMode,
-                selectedFilePaths = selectedFilePaths,
-                isTabActive = safeTab == ViewState.LIBRARY,
-                precomputedFlatLibrary = precomputedFlatLibrary,
-                actions = actions,
-                topContentPadding = topContentPadding,
-                bottomContentPadding = bottomContentPadding
-            )
-            ViewState.FOLDERS -> LibraryFoldersTabSlot(
-                musicRootDirectory = musicRootDirectory,
-                scannedItems = scannedItems,
-                isScanningLibrary = isScanningLibrary,
-                isMusicDirectoryConfigured = isMusicDirectoryConfigured,
-                isAllFilesAccessGranted = isAllFilesAccessGranted,
-                currentTrack = currentTrack,
-                playlistSet = playlistSet,
-                searchQuery = searchQuery,
-                librarySortField = librarySortField,
-                librarySortOrder = librarySortOrder,
-                isNowPlayingVisible = isNowPlayingVisible,
-                isSelectionMode = isSelectionMode,
-                selectedFilePaths = selectedFilePaths,
-                isTabActive = safeTab == ViewState.FOLDERS,
-                precomputedRootFolderSlice = precomputedRootFolderSlice,
-                actions = actions,
-                topContentPadding = topContentPadding,
-                bottomContentPadding = bottomContentPadding
-            )
-            else -> PlaylistTabSlot(
-                playlists = playlists,
-                selectedPlaylistId = selectedPlaylistId,
-                activePlayingPlaylistId = activePlayingPlaylistId,
-                currentTrack = currentTrack,
-                repeatMode = repeatMode,
-                priorityQueueSize = priorityQueueSize,
-                isPlaylistTabActive = safeTab == ViewState.PLAYLIST,
-                isNowPlayingVisible = isNowPlayingVisible,
-                scannedItemsMap = scannedItemsMap,
-                pendingOpenPlaylistId = pendingOpenPlaylistId,
-                actions = actions,
-                topContentPadding = topContentPadding,
-                bottomContentPadding = bottomContentPadding
-            )
+    CompositionLocalProvider(LocalActiveMainTabState provides activeTabState) {
+        KeepAliveTabLayout(
+            activeTab = safeTab,
+            activeTabs = resolvedTabs,
+            saveableStateHolder = saveableStateHolder,
+            modifier = modifier.fillMaxSize()
+        ) { tab ->
+            when (tab) {
+                ViewState.HOME -> HomeTabSlot(
+                    scannedItems = scannedItems,
+                    playlists = playlists,
+                    currentTrack = currentTrack,
+                    isPeqActive = isPeqActive,
+                    isCompressorActive = isCompressorActive,
+                    homeBentoState = homeBentoState,
+                    actions = actions.home,
+                    topContentPadding = topContentPadding,
+                    bottomContentPadding = bottomContentPadding
+                )
+                ViewState.LIBRARY -> LibraryTabSlot(
+                    forcedTab = LibraryTabMode.ALL_SONGS,
+                    musicRootDirectory = musicRootDirectory,
+                    scannedItems = scannedItems,
+                    isScanningLibrary = isScanningLibrary,
+                    isMusicDirectoryConfigured = isMusicDirectoryConfigured,
+                    isAllFilesAccessGranted = isAllFilesAccessGranted,
+                    currentTrack = currentTrack,
+                    playlistSet = playlistSet,
+                    librarySortField = librarySortField,
+                    librarySortOrder = librarySortOrder,
+                    initialSelectedFile = initialSelectedFile,
+                    isNowPlayingVisible = isNowPlayingVisible,
+                    isSelectionMode = isSelectionMode,
+                    selectedFilePaths = selectedFilePaths,
+                    precomputedRootFolderSlice = precomputedRootFolderSlice,
+                    precomputedFlatLibrary = precomputedFlatLibrary,
+                    isSearchOpen = isSearchOpen,
+                    actions = actions.library,
+                    topContentPadding = topContentPadding,
+                    bottomContentPadding = bottomContentPadding
+                )
+                ViewState.FOLDERS -> LibraryTabSlot(
+                    forcedTab = LibraryTabMode.FOLDERS,
+                    musicRootDirectory = musicRootDirectory,
+                    scannedItems = scannedItems,
+                    isScanningLibrary = isScanningLibrary,
+                    isMusicDirectoryConfigured = isMusicDirectoryConfigured,
+                    isAllFilesAccessGranted = isAllFilesAccessGranted,
+                    currentTrack = currentTrack,
+                    playlistSet = playlistSet,
+                    librarySortField = librarySortField,
+                    librarySortOrder = librarySortOrder,
+                    initialSelectedFile = initialSelectedFile,
+                    isNowPlayingVisible = isNowPlayingVisible,
+                    isSelectionMode = isSelectionMode,
+                    selectedFilePaths = selectedFilePaths,
+                    precomputedRootFolderSlice = precomputedRootFolderSlice,
+                    precomputedFlatLibrary = precomputedFlatLibrary,
+                    isSearchOpen = isSearchOpen,
+                    actions = actions.library,
+                    topContentPadding = topContentPadding,
+                    bottomContentPadding = bottomContentPadding
+                )
+                ViewState.PLAYLIST -> PlaylistTabSlot(
+                    playlists = playlists,
+                    selectedPlaylistId = selectedPlaylistId,
+                    activePlayingPlaylistId = activePlayingPlaylistId,
+                    currentTrack = currentTrack,
+                    repeatMode = repeatMode,
+                    priorityQueueSize = priorityQueueSize,
+                    isNowPlayingVisible = isNowPlayingVisible,
+                    scannedItemsMap = scannedItemsMap,
+                    pendingOpenPlaylistId = pendingOpenPlaylistId,
+                    playlistTabReselectNonce = playlistTabReselectNonce,
+                    isSelectionMode = isSelectionMode,
+                    selectedFilePaths = selectedFilePaths,
+                    isSearchOpen = isSearchOpen,
+                    actions = actions.playlist,
+                    topContentPadding = topContentPadding,
+                    bottomContentPadding = bottomContentPadding
+                )
+                ViewState.STATISTICS -> StatisticsView(
+                    liveSnapshot = statsSnapshot,
+                    catalogProjection = catalogProjection,
+                    scannedItems = scannedItems.items,
+                    scannedItemsMap = scannedItemsMap.items,
+                    connectedDacName = connectedDacName,
+                    isDacConnected = isDacConnected,
+                    hasMiniPlayer = currentTrack.value != null,
+                    onPlayTrack = actions.modular.onPlayCatalogTrack,
+                    onOpenAlbum = actions.modular.onOpenAlbum,
+                    onOpenArtist = actions.modular.onOpenArtist,
+                    onClose = {},
+                    isEmbeddedTab = true,
+                    topContentPadding = topContentPadding,
+                    bottomContentPadding = bottomContentPadding,
+                    modifier = Modifier.fillMaxSize()
+                )
+                ViewState.ARTISTS -> ArtistsOverlayScreen(
+                    catalog = catalogProjection,
+                    selectedArtistKey = embeddedArtistDetailKey,
+                    currentPlayingPath = currentTrack.value?.file?.absolutePath,
+                    playlistSet = playlistSet.items,
+                    isSelectionMode = isSelectionMode,
+                    selectedFilePaths = selectedFilePaths.items,
+                    onToggleTrackSelection = actions.playlist.onToggleTrackSelection,
+                    onSelectedFilePathsChange = actions.library.onSelectedFilePathsChange,
+                    onCloseSelection = actions.playlist.onCloseSelection,
+                    onBulkAddToPlaylist = actions.modular.onBulkAddToPlaylist,
+                    onBulkDelete = actions.modular.onBulkDelete,
+                    onOpenArtist = actions.modular.onOpenEmbeddedArtist,
+                    onOpenAlbum = actions.modular.onOpenAlbum,
+                    onBackToRoot = actions.modular.onClearEmbeddedArtist,
+                    onSelectTrack = actions.modular.onPlayCatalogTrack,
+                    onPlayTracks = actions.modular.onPlayCatalogTracks,
+                    onTrackLongPressed = actions.library.onTrackActionTarget,
+                    onClose = {},
+                    isEmbeddedTab = true,
+                    topContentPadding = topContentPadding,
+                    bottomContentPadding = bottomContentPadding,
+                    onVisibleSelectablePathsChanged = actions.library.onVisibleSelectablePathsChanged,
+                    modifier = Modifier.fillMaxSize()
+                )
+                ViewState.ALBUMS -> AlbumsOverlayScreen(
+                    catalog = catalogProjection,
+                    selectedAlbumKey = embeddedAlbumDetailKey,
+                    currentPlayingPath = currentTrack.value?.file?.absolutePath,
+                    playlistSet = playlistSet.items,
+                    isSelectionMode = isSelectionMode,
+                    selectedFilePaths = selectedFilePaths.items,
+                    onToggleTrackSelection = actions.playlist.onToggleTrackSelection,
+                    onSelectedFilePathsChange = actions.library.onSelectedFilePathsChange,
+                    onCloseSelection = actions.playlist.onCloseSelection,
+                    onBulkAddToPlaylist = actions.modular.onBulkAddToPlaylist,
+                    onBulkDelete = actions.modular.onBulkDelete,
+                    onOpenAlbum = actions.modular.onOpenEmbeddedAlbum,
+                    onBackToRoot = actions.modular.onClearEmbeddedAlbum,
+                    onSelectTrack = actions.modular.onPlayCatalogTrack,
+                    onPlayTracks = actions.modular.onPlayCatalogTracks,
+                    onTrackLongPressed = actions.library.onTrackActionTarget,
+                    onClose = {},
+                    isEmbeddedTab = true,
+                    topContentPadding = topContentPadding,
+                    bottomContentPadding = bottomContentPadding,
+                    onVisibleSelectablePathsChanged = actions.library.onVisibleSelectablePathsChanged,
+                    modifier = Modifier.fillMaxSize()
+                )
+                else -> HomeTabSlot(
+                    scannedItems = scannedItems,
+                    playlists = playlists,
+                    currentTrack = currentTrack,
+                    isPeqActive = isPeqActive,
+                    isCompressorActive = isCompressorActive,
+                    homeBentoState = homeBentoState,
+                    actions = actions.home,
+                    topContentPadding = topContentPadding,
+                    bottomContentPadding = bottomContentPadding
+                )
+            }
         }
     }
 }
@@ -258,7 +344,7 @@ private fun HomeTabSlot(
     isPeqActive: Boolean,
     isCompressorActive: Boolean,
     homeBentoState: HomeBentoState,
-    actions: AppTabActions,
+    actions: HomeActions,
     topContentPadding: Dp,
     bottomContentPadding: Dp
 ) {
@@ -268,13 +354,18 @@ private fun HomeTabSlot(
     val onSelectPlaylist = remember(actions) { { p: Playlist -> actions.onOpenPlaylistDetail(p.id) } }
 
     HomeDashboardView(
-        scannedItems = scannedItems.items,
-        playlists = playlists.items,
-        currentTrack = currentTrack.value,
+        scannedItemsState = scannedItems,
+        playlistsState = playlists,
+        currentTrackState = currentTrack,
         isPeqActive = isPeqActive,
         isCompressorActive = isCompressorActive,
+        onOpenStatistics = actions.onOpenStatistics,
+        onOpenAlbumDetail = actions.onOpenAlbumDetail,
+        onOpenAlbumsOverlay = actions.onOpenAlbumsOverlay,
+        onPlayAlbumTracks = actions.onPlayTracksSequential,
         onOpenPeq = actions.onOpenPeq,
         onShuffleAll = actions.onShuffleLibrary,
+        onOpenQuickMix = actions.onOpenQuickMix,
         onNavigateToSongs = onNavSongs,
         onNavigateToFolders = onNavFolders,
         onNavigateToPlaylists = onNavPlaylists,
@@ -289,7 +380,8 @@ private fun HomeTabSlot(
 }
 
 @Composable
-private fun LibrarySongsTabSlot(
+internal fun LibraryTabSlot(
+    forcedTab: LibraryTabMode,
     musicRootDirectory: StableRef<File>,
     scannedItems: StableList<ScannedMusicItem>,
     isScanningLibrary: Boolean,
@@ -297,29 +389,33 @@ private fun LibrarySongsTabSlot(
     isAllFilesAccessGranted: Boolean,
     currentTrack: StableRef<TrackInfo?>,
     playlistSet: StableSet<String>,
-    searchQuery: String,
     librarySortField: SortField,
     librarySortOrder: SortOrder,
     initialSelectedFile: StableRef<File?>,
     isNowPlayingVisible: Boolean,
     isSelectionMode: Boolean,
     selectedFilePaths: StableSet<String>,
-    isTabActive: Boolean,
+    precomputedRootFolderSlice: StableRef<FolderBrowserSlice?>,
     precomputedFlatLibrary: PrecomputedFlatLibrary?,
-    actions: AppTabActions,
+    isSearchOpen: Boolean = false,
+    actions: LibraryActions,
     topContentPadding: Dp,
     bottomContentPadding: Dp
 ) {
+    val isSongsTab = forcedTab == LibraryTabMode.ALL_SONGS
+    val emptyFileRef = remember { StableRef<File?>(null) }
+    val emptySliceRef = remember { StableRef<FolderBrowserSlice?>(null) }
+    val noopCallback = remember { {} }
     LibraryView(
-        musicRootDirectory = musicRootDirectory.value,
-        scannedItems = scannedItems.items,
+        musicRootDirectoryState = musicRootDirectory,
+        scannedItemsState = scannedItems,
         isScanning = isScanningLibrary,
         isMusicDirectoryConfigured = isMusicDirectoryConfigured,
         isAllFilesAccessGranted = isAllFilesAccessGranted,
         onRequestAllFilesAccess = actions.onRequestAllFilesAccess,
-        currentTrack = currentTrack.value,
-        playlistSet = playlistSet.items,
-        searchQuery = searchQuery,
+        currentTrackState = currentTrack,
+        playlistSetState = playlistSet,
+        searchQuery = "",
         sortField = librarySortField,
         sortOrder = librarySortOrder,
         onSelectSortField = actions.onSelectSortField,
@@ -327,19 +423,21 @@ private fun LibrarySongsTabSlot(
         onRefresh = actions.onRefreshLibrary,
         onChangeDirectory = actions.onChangeDirectory,
         onTrackSelected = actions.onSelectLibraryItem,
+        onSelectFolderTrack = actions.onSelectFolderTrack,
         onTrackLongPressed = actions.onTrackActionTarget,
         onPlayFolderTracks = actions.onPlayFolderTracks,
-        initialSelectedFile = initialSelectedFile.value,
-        onConsumedInitialSelectedFile = actions.onConsumedInitialSelectedFile,
+        initialSelectedFileState = if (isSongsTab) initialSelectedFile else emptyFileRef,
+        onConsumedInitialSelectedFile = if (isSongsTab) actions.onConsumedInitialSelectedFile else noopCallback,
         isNowPlayingVisible = isNowPlayingVisible,
-        forcedTab = LibraryTabMode.ALL_SONGS,
+        forcedTab = forcedTab,
         externalIsSelectionMode = isSelectionMode,
         onExternalSelectionModeChange = actions.onSelectionModeChange,
-        externalSelectedFilePaths = selectedFilePaths.items,
+        externalSelectedFilePathsState = selectedFilePaths,
         onExternalSelectedFilePathsChange = actions.onSelectedFilePathsChange,
         onVisibleSelectablePathsChanged = actions.onVisibleSelectablePathsChanged,
-        isTabActive = isTabActive,
-        precomputedFlatLibrary = precomputedFlatLibrary,
+        isSearchOpen = isSearchOpen,
+        precomputedRootFolderSliceState = if (!isSongsTab) precomputedRootFolderSlice else emptySliceRef,
+        precomputedFlatLibrary = if (isSongsTab) precomputedFlatLibrary else null,
         topContentPadding = topContentPadding,
         bottomContentPadding = bottomContentPadding,
         modifier = Modifier.fillMaxSize()
@@ -347,80 +445,29 @@ private fun LibrarySongsTabSlot(
 }
 
 @Composable
-private fun LibraryFoldersTabSlot(
-    musicRootDirectory: StableRef<File>,
-    scannedItems: StableList<ScannedMusicItem>,
-    isScanningLibrary: Boolean,
-    isMusicDirectoryConfigured: Boolean,
-    isAllFilesAccessGranted: Boolean,
-    currentTrack: StableRef<TrackInfo?>,
-    playlistSet: StableSet<String>,
-    searchQuery: String,
-    librarySortField: SortField,
-    librarySortOrder: SortOrder,
-    isNowPlayingVisible: Boolean,
-    isSelectionMode: Boolean,
-    selectedFilePaths: StableSet<String>,
-    isTabActive: Boolean,
-    precomputedRootFolderSlice: StableRef<FolderBrowserSlice?>,
-    actions: AppTabActions,
-    topContentPadding: Dp,
-    bottomContentPadding: Dp
-) {
-    LibraryView(
-        musicRootDirectory = musicRootDirectory.value,
-        scannedItems = scannedItems.items,
-        isScanning = isScanningLibrary,
-        isMusicDirectoryConfigured = isMusicDirectoryConfigured,
-        isAllFilesAccessGranted = isAllFilesAccessGranted,
-        onRequestAllFilesAccess = actions.onRequestAllFilesAccess,
-        currentTrack = currentTrack.value,
-        playlistSet = playlistSet.items,
-        searchQuery = searchQuery,
-        sortField = librarySortField,
-        sortOrder = librarySortOrder,
-        onSelectSortField = actions.onSelectSortField,
-        onShufflePlay = actions.onShuffleLibrary,
-        onRefresh = actions.onRefreshLibrary,
-        onChangeDirectory = actions.onChangeDirectory,
-        onTrackSelected = actions.onSelectLibraryItem,
-        onTrackLongPressed = actions.onTrackActionTarget,
-        onPlayFolderTracks = actions.onPlayFolderTracks,
-        isNowPlayingVisible = isNowPlayingVisible,
-        forcedTab = LibraryTabMode.FOLDERS,
-        externalIsSelectionMode = isSelectionMode,
-        onExternalSelectionModeChange = actions.onSelectionModeChange,
-        externalSelectedFilePaths = selectedFilePaths.items,
-        onExternalSelectedFilePathsChange = actions.onSelectedFilePathsChange,
-        isTabActive = isTabActive,
-        precomputedRootFolderSlice = precomputedRootFolderSlice.value,
-        topContentPadding = topContentPadding,
-        bottomContentPadding = bottomContentPadding,
-        modifier = Modifier.fillMaxSize()
-    )
-}
-
-@Composable
-private fun PlaylistTabSlot(
+internal fun PlaylistTabSlot(
     playlists: StableList<Playlist>,
     selectedPlaylistId: String,
     activePlayingPlaylistId: String?,
     currentTrack: StableRef<TrackInfo?>,
     repeatMode: RepeatMode,
     priorityQueueSize: Int,
-    isPlaylistTabActive: Boolean,
     isNowPlayingVisible: Boolean,
     scannedItemsMap: StableMap<String, ScannedMusicItem>,
     pendingOpenPlaylistId: String?,
-    actions: AppTabActions,
+    playlistTabReselectNonce: Int = 0,
+    isSelectionMode: Boolean = false,
+    selectedFilePaths: StableSet<String> = StableSet(emptySet()),
+    isSearchOpen: Boolean = false,
+    actions: PlaylistActions,
     topContentPadding: Dp,
     bottomContentPadding: Dp
 ) {
     PlaylistView(
-        playlists = playlists.items,
+        playlistsState = playlists,
         selectedPlaylistId = selectedPlaylistId,
         activePlayingPlaylistId = activePlayingPlaylistId,
-        currentTrack = currentTrack.value,
+        currentTrackState = currentTrack,
         repeatMode = repeatMode,
         priorityQueueSize = priorityQueueSize,
         onSelectPlaylistTab = actions.onSelectPlaylistTab,
@@ -435,94 +482,22 @@ private fun PlaylistTabSlot(
         onPlayPlaylistSequential = actions.onPlayPlaylistSequential,
         onPlayPlaylistShuffled = actions.onPlayPlaylistShuffled,
         onTrackLongPressed = actions.onTrackActionTarget,
-        isPlaylistTabActive = isPlaylistTabActive,
         isNowPlayingVisible = isNowPlayingVisible,
         onTogglePinPlaylist = actions.onTogglePinPlaylist,
-        scannedItemsMap = scannedItemsMap.items,
+        scannedItemsMapState = scannedItemsMap,
         pendingOpenPlaylistId = pendingOpenPlaylistId,
+        playlistTabReselectNonce = playlistTabReselectNonce,
         onConsumedPendingOpenPlaylistId = actions.onConsumedPendingOpenPlaylistId,
         onActiveDetailPlaylistChanged = actions.onActiveDetailPlaylistChanged,
+        isSelectionMode = isSelectionMode,
+        selectedFilePathsState = selectedFilePaths,
+        onToggleTrackSelection = actions.onToggleTrackSelection,
+        onSelectedFilePathsChange = actions.onSelectedFilePathsChange,
+        onCloseSelection = actions.onCloseSelection,
+        onVisibleSelectablePathsChanged = actions.onVisibleSelectablePathsChanged,
+        isSearchOpen = isSearchOpen,
         topContentPadding = topContentPadding,
         bottomContentPadding = bottomContentPadding,
         modifier = Modifier.fillMaxSize()
     )
-}
-
-/**
- * Idle-Prewarmed + Keep-Alive 4-tab container with Single-Pass GPU Entrance:
- * - Pre-warms secondary tabs sequentially on idle after startup Frame 1 settles (zero cold-mount stall on tap).
- * - Only measures the active destination tab on switch (eliminates 2x full LazyColumn measure stall on Frame 1).
- * - Transition progress is read solely inside `placeWithLayer {}` (0 recompositions per frame).
- */
-@Composable
-private fun KeepAliveTabLayout(
-    activeTab: ViewState,
-    saveableStateHolder: androidx.compose.runtime.saveable.SaveableStateHolder,
-    modifier: Modifier = Modifier,
-    tabContent: @Composable (ViewState) -> Unit
-) {
-    val mountedTabs = remember { mutableStateMapOf<ViewState, Boolean>() }
-    if (mountedTabs[activeTab] != true) {
-        mountedTabs[activeTab] = true
-    }
-
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(650)
-        for (tab in MainTabOrder) {
-            if (mountedTabs[tab] != true) {
-                mountedTabs[tab] = true
-                kotlinx.coroutines.delay(180)
-            }
-        }
-    }
-
-    val transitionAnim = remember { Animatable(1f) }
-    var lastTab by remember { mutableStateOf(activeTab) }
-    var slideDirection by remember { mutableStateOf(1f) }
-
-    LaunchedEffect(activeTab) {
-        if (activeTab != lastTab) {
-            slideDirection = if (resolvePagerTargetPage(activeTab, 0) >= resolvePagerTargetPage(lastTab, 0)) 1f else -1f
-            lastTab = activeTab
-            transitionAnim.snapTo(0.18f)
-            transitionAnim.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = 175,
-                    easing = OtoMotion.EmphasizedDecelerate
-                )
-            )
-        }
-    }
-
-    Layout(
-        modifier = modifier,
-        content = {
-            MainTabOrder.forEach { tab ->
-                if (mountedTabs[tab] == true) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .layoutId(tab)
-                    ) {
-                        saveableStateHolder.SaveableStateProvider(key = tab) {
-                            tabContent(tab)
-                        }
-                    }
-                }
-            }
-        }
-    ) { measurables, constraints ->
-        val activeMeasurable = measurables.firstOrNull { it.layoutId == activeTab }
-        val activePlaceable = activeMeasurable?.measure(constraints)
-
-        layout(constraints.maxWidth, constraints.maxHeight) {
-            val enterShiftPx = (constraints.maxWidth * 0.04f).coerceAtMost(48f)
-            activePlaceable?.placeWithLayer(0, 0, zIndex = 1f) {
-                val p = transitionAnim.value.coerceIn(0f, 1f)
-                translationX = slideDirection * enterShiftPx * (1f - p)
-                alpha = p
-            }
-        }
-    }
 }

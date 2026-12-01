@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.components
+package com.yuka.musicplayer.ui.components.glyphs
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi

@@ -1,6 +1,7 @@
-package com.yuka.musicplayer.audio
+package com.yuka.musicplayer.audio.peq
 
 import android.content.SharedPreferences
+import com.yuka.musicplayer.audio.AudioEngine
 import org.json.JSONArray
 import kotlin.math.abs
 

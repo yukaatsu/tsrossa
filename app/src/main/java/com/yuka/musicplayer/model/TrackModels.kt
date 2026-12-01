@@ -5,7 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import java.io.File
 
-enum class ViewState { HOME, LIBRARY, FOLDERS, PLAYLIST, TRACK, SETTINGS }
+enum class ViewState { HOME, LIBRARY, FOLDERS, PLAYLIST, STATISTICS, ARTISTS, ALBUMS, TRACK, SETTINGS }
 
 enum class LibraryTabMode(val displayName: String) {
     ALL_SONGS("All Songs"),
@@ -150,7 +150,10 @@ data class TrackInfo(
     val fileSizeBytes: Long = 0L,
     val explicitCodec: String? = null,
     val explicitBitrateKbps: Int = 0,
-    val isFloatPcm: Boolean = false
+    val isFloatPcm: Boolean = false,
+    val secondaryColor: Color = dominantColor,
+    val tertiaryColor: Color = secondaryColor,
+    val accentColorCount: Int = 1
 ) {
     val codec: String
         get() = explicitCodec ?: when (file.extension.lowercase()) {

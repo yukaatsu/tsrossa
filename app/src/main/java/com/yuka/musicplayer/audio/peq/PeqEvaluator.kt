@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.audio
+package com.yuka.musicplayer.audio.peq
 
 import kotlin.math.*
 

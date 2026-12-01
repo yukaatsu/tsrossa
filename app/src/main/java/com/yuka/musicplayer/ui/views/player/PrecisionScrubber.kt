@@ -1,6 +1,5 @@
-package com.yuka.musicplayer.ui.views
+package com.yuka.musicplayer.ui.views.player
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -22,19 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableDoubleStateOf
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,21 +39,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuka.musicplayer.ui.theme.LocalModalBlurCount
 import com.yuka.musicplayer.ui.theme.OtoMonoFont
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
 import com.yuka.musicplayer.ui.theme.m3SurfaceContainerHigh
-import kotlinx.coroutines.isActive
-import java.util.Locale
-import kotlin.math.abs
+import com.yuka.musicplayer.util.AudioFormatters
 import kotlin.math.roundToInt
 
 /**
- * Material 3 Precision Scrubber with isolated state reads & energy-efficient frame pacing:
- * - Zero recomposition of container or [centerBadgeSlot] during playback (only the 1Hz elapsed label updates).
- * - Stops completely (0 FPS, 0% CPU) when paused.
- * - Pauses frame polling when obscured by a modal bottom sheet so animations get 100% CPU/RenderThread.
+ * Material 3 Precision Scrubber with isolated state reads & energy-efficient frame pacing via [rememberScrubberClockState].
  */
 @Composable
 fun PrecisionScrubber(
@@ -84,180 +67,27 @@ fun PrecisionScrubber(
 ) {
     val currentOnSeekTo by rememberUpdatedState(onSeekTo)
     val currentDurationSeconds by rememberUpdatedState(durationSeconds)
-    val currentPositionProvider by rememberUpdatedState(positionProvider)
-    val currentPlaybackPosition by rememberUpdatedState(playbackPosition)
-
-    var isDragging by remember { mutableStateOf(false) }
-    var dragProgress by remember { mutableFloatStateOf(0f) }
-    var isInCancelZone by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
 
-    // Guard against snap-back: holds user's target seek position until JNI confirms playback arrived near it
-    var pendingSeekTargetSec by remember { mutableStateOf<Double?>(null) }
-    var pendingSeekTimeoutNanos by remember { mutableLongStateOf(0L) }
+    val clockState = rememberScrubberClockState(
+        playbackPosition = playbackPosition,
+        durationSeconds = durationSeconds,
+        isPlaying = isPlaying,
+        trackKey = trackKey,
+        positionProvider = positionProvider,
+        isSurfaceActive = isSurfaceActive
+    )
 
-    val initialPositionSnapshot = remember(trackKey) {
-        Snapshot.withoutReadObservation {
-            currentPositionProvider?.invoke() ?: currentPlaybackPosition
-        }
-    }
-
-    // Real-time anchor tracking from hardware / JNI updates
-    var anchorPosSec by remember { mutableDoubleStateOf(initialPositionSnapshot) }
-    var anchorNanos by remember { mutableLongStateOf(System.nanoTime()) }
-
-    val smoothProgress = remember {
-        Animatable(
-            if (durationSeconds > 0.0) {
-                (initialPositionSnapshot / durationSeconds).toFloat().coerceIn(0f, 1f)
-            } else {
-                0f
-            }
-        )
-    }
-    var displayPosSec by remember { mutableIntStateOf(initialPositionSnapshot.toInt()) }
     val durSecInt = remember(durationSeconds) { durationSeconds.toInt() }
-
-    // Reset scrubber anchor and timer when switching tracks (Next / Prev / Track select)
-    LaunchedEffect(trackKey) {
-        isDragging = false
-        isInCancelZone = false
-        pendingSeekTargetSec = null
-        val pos = Snapshot.withoutReadObservation {
-            currentPositionProvider?.invoke() ?: currentPlaybackPosition
-        }
-        anchorPosSec = pos
-        anchorNanos = System.nanoTime()
-        displayPosSec = pos.toInt()
-        val dur = currentDurationSeconds
-        smoothProgress.snapTo(if (dur > 0.0) (pos / dur).toFloat().coerceIn(0f, 1f) else 0f)
-    }
-
-    // Re-anchor on play/pause state transitions so pausing freezes at the exact playback position
-    LaunchedEffect(isPlaying) {
-        val now = System.nanoTime()
-        val pos = Snapshot.withoutReadObservation {
-            currentPositionProvider?.invoke() ?: currentPlaybackPosition
-        }
-        if (!isDragging && pendingSeekTargetSec == null) {
-            anchorPosSec = pos
-            anchorNanos = now
-            displayPosSec = pos.toInt()
-        }
-    }
-
-    fun applyPolledPosition(polledPos: Double) {
-        val now = System.nanoTime()
-        val target = pendingSeekTargetSec
-        if (target != null) {
-            val diff = abs(polledPos - target)
-            val timedOut = now > pendingSeekTimeoutNanos
-            if (diff < 1.5 || timedOut) {
-                pendingSeekTargetSec = null
-                anchorPosSec = polledPos
-                anchorNanos = now
-            }
-        } else if (!isDragging) {
-            anchorPosSec = polledPos
-            anchorNanos = now
-        }
-    }
-
-    // Observe positionProvider inside LaunchedEffect via snapshotFlow (0 composition invalidation!)
-    LaunchedEffect(trackKey, positionProvider != null) {
-        if (currentPositionProvider != null) {
-            snapshotFlow { currentPositionProvider?.invoke() ?: 0.0 }
-                .collect { pos ->
-                    applyPolledPosition(pos)
-                }
-        }
-    }
-
-    // Backwards-compatible sync for callers passing raw playbackPosition directly
-    if (positionProvider == null) {
-        LaunchedEffect(playbackPosition) {
-            applyPolledPosition(playbackPosition)
-        }
-    }
-
-    // Energy-efficient glide loop: 0% CPU when paused, pauses behind modals, ~30fps capped with movement threshold
-    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
-    val modalBlurCount = LocalModalBlurCount.current
-    LaunchedEffect(isPlaying, durationSeconds, trackKey, isSurfaceActive) {
-        if (durationSeconds <= 0.0) {
-            displayPosSec = 0
-            smoothProgress.snapTo(0f)
-            return@LaunchedEffect
-        }
-
-        if (!isSurfaceActive) {
-            val pos = (pendingSeekTargetSec ?: anchorPosSec).coerceIn(0.0, durationSeconds)
-            displayPosSec = pos.toInt()
-            smoothProgress.snapTo((pos / durationSeconds).toFloat().coerceIn(0f, 1f))
-            return@LaunchedEffect
-        }
-
-        if (!isPlaying) {
-            if (!isDragging) {
-                val pos = (pendingSeekTargetSec ?: anchorPosSec).coerceIn(0.0, durationSeconds)
-                displayPosSec = pos.toInt()
-                smoothProgress.snapTo((pos / durationSeconds).toFloat().coerceIn(0f, 1f))
-            }
-            return@LaunchedEffect
-        }
-
-        var lastSnapNanos = 0L
-        while (isActive) {
-            if (!lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ||
-                modalBlurCount.intValue > 0
-            ) {
-                kotlinx.coroutines.delay(250L)
-                continue
-            }
-
-            var targetFrac = -1f
-            withFrameNanos { frameNanos ->
-                if (!isDragging) {
-                    val guardTarget = pendingSeekTargetSec
-                    val currentPosSec = if (guardTarget != null) {
-                        guardTarget
-                    } else {
-                        val elapsedSec = (((frameNanos - anchorNanos).coerceAtLeast(0L)) / 1_000_000_000.0)
-                            .coerceIn(0.0, 0.5)
-                        (anchorPosSec + elapsedSec).coerceIn(0.0, durationSeconds)
-                    }
-
-                    val secInt = currentPosSec.toInt()
-                    if (secInt != displayPosSec) {
-                        displayPosSec = secInt
-                    }
-
-                    val nextFrac = (currentPosSec / durationSeconds).toFloat().coerceIn(0f, 1f)
-                    val elapsedSinceSnap = frameNanos - lastSnapNanos
-                    if (elapsedSinceSnap >= 33_000_000L && abs(nextFrac - smoothProgress.value) >= 0.0008f) {
-                        lastSnapNanos = frameNanos
-                        targetFrac = nextFrac
-                    }
-                }
-            }
-            if (!isDragging && targetFrac >= 0f) {
-                smoothProgress.snapTo(targetFrac)
-            }
-        }
-    }
-
     val durStr = remember(durSecInt) {
-        val dMin = durSecInt / 60
-        val dSec = durSecInt % 60
-        String.format(Locale.US, "%02d:%02d", dMin, dSec)
+        AudioFormatters.formatDurationPadded(durSecInt * 1000L, emptyPlaceholder = "00:00")
     }
 
     val animatedThumbRadius by animateFloatAsState(
-        targetValue = if (isDragging) 7f else 5.5f,
+        targetValue = if (clockState.isDragging) 7f else 5.5f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
         label = "thumbRadius"
     )
-
     val railInactiveColor = dynamicColor.copy(alpha = 0.24f)
 
     BoxWithConstraints(
@@ -265,11 +95,7 @@ fun PrecisionScrubber(
             .fillMaxWidth()
             .systemGestureExclusion()
     ) {
-        val totalWidthPx = constraints.maxWidth.toFloat()
         val density = LocalDensity.current
-        val trackStart = with(density) { 6.dp.toPx() }
-        val trackEnd = totalWidthPx - trackStart
-        val trackWidth = (trackEnd - trackStart).coerceAtLeast(1f)
         val enterCancelPx = with(density) { 36.dp.toPx() }
         val exitCancelPx = with(density) { 24.dp.toPx() }
 
@@ -281,18 +107,18 @@ fun PrecisionScrubber(
                     val slotTrackEnd = slotWidthPx - slotTrackStart
                     val slotTrackWidth = (slotTrackEnd - slotTrackStart).coerceAtLeast(1f)
 
-                    if (isDragging && durationSeconds > 0.0) {
+                    if (clockState.isDragging && durationSeconds > 0.0) {
                         val pillWidthPx = with(density) { 64.dp.toPx() }
-                        val thumbXPx = slotTrackStart + dragProgress * slotTrackWidth
+                        val thumbXPx = slotTrackStart + clockState.dragProgress * slotTrackWidth
                         val pillXPx = (thumbXPx - pillWidthPx / 2f)
                             .coerceIn(0f, (slotWidthPx - pillWidthPx).coerceAtLeast(0f))
                         val pillYPx = with(density) { (-28).dp.toPx() }
-                        val previewSec = (dragProgress * durationSeconds).toInt()
-                        val previewLabel = remember(previewSec, isInCancelZone) {
-                            if (isInCancelZone) {
+                        val previewSec = (clockState.dragProgress * durationSeconds).toInt()
+                        val previewLabel = remember(previewSec, clockState.isInCancelZone) {
+                            if (clockState.isInCancelZone) {
                                 "Cancel"
                             } else {
-                                String.format(Locale.US, "%02d:%02d", previewSec / 60, previewSec % 60)
+                                AudioFormatters.formatDurationPadded(previewSec * 1000L, emptyPlaceholder = "00:00")
                             }
                         }
 
@@ -302,14 +128,14 @@ fun PrecisionScrubber(
                                 .defaultMinSize(minWidth = 56.dp)
                                 .clip(RoundedCornerShape(50))
                                 .background(
-                                    if (isInCancelZone) Color(0xFFB3261E) else m3SurfaceContainerHigh()
+                                    if (clockState.isInCancelZone) Color(0xFFB3261E) else m3SurfaceContainerHigh()
                                 )
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = previewLabel,
-                                color = if (isInCancelZone) Color.White else m3OnSurface(),
+                                color = if (clockState.isInCancelZone) Color.White else m3OnSurface(),
                                 fontFamily = OtoMonoFont,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 11.sp,
@@ -328,10 +154,10 @@ fun PrecisionScrubber(
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     if (currentDurationSeconds <= 0.0) return@awaitEachGesture
                                     down.consume()
-                                    val initialProgress = smoothProgress.value.coerceIn(0f, 1f)
-                                    isInCancelZone = false
-                                    isDragging = true
-                                    dragProgress = ((down.position.x - slotTrackStart) / slotTrackWidth).coerceIn(0f, 1f)
+                                    val initialProgress = clockState.smoothProgress.value.coerceIn(0f, 1f)
+                                    clockState.isInCancelZone = false
+                                    clockState.isDragging = true
+                                    clockState.dragProgress = ((down.position.x - slotTrackStart) / slotTrackWidth).coerceIn(0f, 1f)
 
                                     while (true) {
                                         val event = awaitPointerEvent()
@@ -345,56 +171,51 @@ fun PrecisionScrubber(
                                             dragOffsetYFromCenterPx = change.position.y - centerY,
                                             enterThresholdPx = enterCancelPx,
                                             exitThresholdPx = exitCancelPx,
-                                            currentlyCancelling = isInCancelZone
+                                            currentlyCancelling = clockState.isInCancelZone
                                         )
-                                        if (nextCancel != isInCancelZone) {
-                                            isInCancelZone = nextCancel
+                                        if (nextCancel != clockState.isInCancelZone) {
+                                            clockState.isInCancelZone = nextCancel
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         }
                                         if (!nextCancel) {
-                                            dragProgress = ((change.position.x - slotTrackStart) / slotTrackWidth).coerceIn(0f, 1f)
+                                            clockState.dragProgress = ((change.position.x - slotTrackStart) / slotTrackWidth).coerceIn(0f, 1f)
                                         }
                                     }
 
-                                    val wasCancelled = isInCancelZone
-                                    isInCancelZone = false
+                                    val wasCancelled = clockState.isInCancelZone
+                                    clockState.isInCancelZone = false
                                     if (wasCancelled) {
-                                        dragProgress = initialProgress
-                                        isDragging = false
+                                        clockState.dragProgress = initialProgress
+                                        clockState.isDragging = false
                                         return@awaitEachGesture
                                     }
 
                                     val dur = currentDurationSeconds
                                     if (dur <= 0.0) {
-                                        isDragging = false
+                                        clockState.isDragging = false
                                         return@awaitEachGesture
                                     }
-                                    val rawSeekSec = dragProgress.toDouble() * dur
+                                    val rawSeekSec = clockState.dragProgress.toDouble() * dur
                                     val safeMaxSeekSec = if (dur > 0.5) (dur - 0.25) else dur
                                     val finalSeekSec = rawSeekSec.coerceIn(0.0, safeMaxSeekSec)
-                                    pendingSeekTargetSec = finalSeekSec
-                                    pendingSeekTimeoutNanos = System.nanoTime() + 800_000_000L
-                                    anchorPosSec = finalSeekSec
-                                    anchorNanos = System.nanoTime()
-                                    displayPosSec = finalSeekSec.toInt()
-                                    isDragging = false
+                                    clockState.commitSeek(finalSeekSec)
                                     currentOnSeekTo(finalSeekSec)
                                 }
                             }
                     ) {
                         val cy = size.height / 2f
                         val baseStroke = trackStrokeDp.dp.toPx()
-                        val trackStroke = if (isDragging) baseStroke + 1.dp.toPx() else baseStroke
-                        val currentProgress = if (isDragging) {
-                            dragProgress
-                        } else if (pendingSeekTargetSec != null && durationSeconds > 0.0) {
-                            (pendingSeekTargetSec!! / durationSeconds).toFloat().coerceIn(0f, 1f)
-                        } else {
-                            smoothProgress.value
+                        val trackStroke = if (clockState.isDragging) baseStroke + 1.dp.toPx() else baseStroke
+                        val pendingTarget = clockState.pendingSeekTargetSec
+                        val currentProgress = when {
+                            clockState.isDragging -> clockState.dragProgress
+                            pendingTarget != null && durationSeconds > 0.0 ->
+                                (pendingTarget / durationSeconds).toFloat().coerceIn(0f, 1f)
+                            else -> clockState.smoothProgress.value
                         }
                         val thumbXPx = slotTrackStart + currentProgress * slotTrackWidth
                         val thumbR = with(density) { animatedThumbRadius.dp.toPx() }
-                        val activeColor = if (isDragging && isInCancelZone) Color(0xFFB3261E) else dynamicColor
+                        val activeColor = if (clockState.isDragging && clockState.isInCancelZone) Color(0xFFB3261E) else dynamicColor
 
                         drawLine(
                             color = railInactiveColor,
@@ -415,8 +236,8 @@ fun PrecisionScrubber(
                         }
 
                         if (useVerticalThumb) {
-                            val barH = if (isDragging) 18.dp.toPx() else 14.dp.toPx()
-                            val barW = if (isDragging) 4.5.dp.toPx() else 3.5.dp.toPx()
+                            val barH = if (clockState.isDragging) 18.dp.toPx() else 14.dp.toPx()
+                            val barW = if (clockState.isDragging) 4.5.dp.toPx() else 3.5.dp.toPx()
                             drawLine(
                                 color = activeColor,
                                 start = Offset(thumbXPx, cy - barH * 0.5f),
@@ -441,10 +262,7 @@ fun PrecisionScrubber(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     ScrubberCurrentTimeText(
-                        isDraggingProvider = { isDragging },
-                        dragProgressProvider = { dragProgress },
-                        pendingSeekProvider = { pendingSeekTargetSec },
-                        displayPosProvider = { displayPosSec },
+                        clockState = clockState,
                         durationSeconds = durationSeconds,
                         dynamicColor = dynamicColor,
                         modifier = Modifier.defaultMinSize(minWidth = 38.dp)
@@ -466,7 +284,6 @@ fun PrecisionScrubber(
             } else {
                 sliderTrackBlock(Modifier.fillMaxWidth())
 
-                // Timestamps & Centered Audio Quality / Codec Slot Row
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -475,10 +292,7 @@ fun PrecisionScrubber(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     ScrubberCurrentTimeText(
-                        isDraggingProvider = { isDragging },
-                        dragProgressProvider = { dragProgress },
-                        pendingSeekProvider = { pendingSeekTargetSec },
-                        displayPosProvider = { displayPosSec },
+                        clockState = clockState,
                         durationSeconds = durationSeconds,
                         dynamicColor = dynamicColor,
                         modifier = Modifier.defaultMinSize(minWidth = 42.dp)
@@ -509,32 +323,22 @@ fun PrecisionScrubber(
     }
 }
 
-/**
- * Isolated 1Hz text leaf so ticking timestamps never recompose the scrubber container or [centerBadgeSlot].
- */
 @Composable
 private fun ScrubberCurrentTimeText(
-    isDraggingProvider: () -> Boolean,
-    dragProgressProvider: () -> Float,
-    pendingSeekProvider: () -> Double?,
-    displayPosProvider: () -> Int,
+    clockState: ScrubberClockState,
     durationSeconds: Double,
     dynamicColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val dragging = isDraggingProvider()
-    val pending = pendingSeekProvider()
-    val curSecInt = if (dragging) {
-        (dragProgressProvider() * durationSeconds).toInt()
-    } else if (pending != null) {
-        pending.toInt()
-    } else {
-        displayPosProvider()
+    val dragging = clockState.isDragging
+    val pending = clockState.pendingSeekTargetSec
+    val curSecInt = when {
+        dragging -> (clockState.dragProgress * durationSeconds).toInt()
+        pending != null -> pending.toInt()
+        else -> clockState.displayPosSec
     }
     val posStr = remember(curSecInt) {
-        val curMin = curSecInt / 60
-        val curSec = curSecInt % 60
-        String.format(Locale.US, "%02d:%02d", curMin, curSec)
+        AudioFormatters.formatDurationPadded(curSecInt * 1000L, emptyPlaceholder = "00:00")
     }
 
     Text(

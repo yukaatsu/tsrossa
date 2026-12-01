@@ -13,11 +13,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuka.musicplayer.BuildConfig
-import com.yuka.musicplayer.ui.components.TactileBox
+import com.yuka.musicplayer.ui.components.OtoMarkdownText
+import com.yuka.musicplayer.ui.components.glyphs.TactileBox
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
 import com.yuka.musicplayer.update.UpdateCheckState
+import com.yuka.musicplayer.BuildConfig
 
 @Composable
 fun ApplicationUpdatesSection(
@@ -69,13 +70,13 @@ fun ApplicationUpdatesSection(
             TactileBox(
                 onClick = onOpenUpdateDialog,
                 pressedScale = 0.90f,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(
                         if (updateCheckState is UpdateCheckState.UpdateAvailable) Color(0xFF00E676).copy(alpha = 0.20f)
                         else accent.copy(alpha = 0.16f)
                     )
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Text(
                     text = if (updateCheckState is UpdateCheckState.UpdateAvailable) "VIEW" else "CHECK",
@@ -117,13 +118,13 @@ fun ApplicationUpdatesSection(
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = changelogRelease?.changelog?.takeIf { it.isNotBlank() }
-                    ?: "• Bit-Perfect 64-bit DSP & 32-bit Hardware USB DAC Engine\n• Per-DAC Smart Volume Memory & Safety Defaults\n• Pin Playlists, Queue Fuzzy Search & Artwork Thumbnails\n• Progressive Swipe-Up Queue & Animated Synced Lyrics\n• Full Material 3 Light & Dark Mode Contrast",
-                color = com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant(),
-                fontFamily = ModernSansFont,
-                fontSize = 12.sp,
-                lineHeight = 17.sp
+            OtoMarkdownText(
+                markdown = changelogRelease?.changelog?.takeIf { it.isNotBlank() }
+                    ?: "### Highlights\n" +
+                    "- **Bit-Perfect Audio Engine** with 64-bit DSP & 32-bit USB DAC direct pass\n" +
+                    "- **Per-DAC Smart Volume Memory** with safe headroom defaults\n" +
+                    "- **Modular Navigation** for Artists, Albums, Playlists, Folders & Statistics\n" +
+                    "- **Liquid Glass Chrome** paired with adaptive Material 3 theming"
             )
         }
     }

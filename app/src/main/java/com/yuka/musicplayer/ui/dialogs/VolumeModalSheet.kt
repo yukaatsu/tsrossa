@@ -22,7 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuka.musicplayer.audio.AudioEngine
+import com.yuka.musicplayer.audio.AudioMathModels
 import com.yuka.musicplayer.ui.components.CyberBottomSheet
 import com.yuka.musicplayer.ui.components.OtoM3ESheetChrome
 import com.yuka.musicplayer.ui.components.OtoSegmentedPillRow
@@ -80,7 +80,7 @@ fun VolumeModalSheet(
                 volPercent >= 100 -> "0.0 dB (Bit-Perfect)"
                 volPercent <= 0 -> "-∞ dB (Muted)"
                 else -> {
-                    val db = AudioEngine.sliderToPerceptualDb(volPercent / 100f)
+                    val db = AudioMathModels.sliderToPerceptualDb(volPercent / 100f)
                     String.format(java.util.Locale.US, "%.1f dB", db)
                 }
             }

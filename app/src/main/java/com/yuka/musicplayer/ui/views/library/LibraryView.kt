@@ -1,11 +1,20 @@
-package com.yuka.musicplayer.ui.views
+package com.yuka.musicplayer.ui.views.library
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.Dp
@@ -17,33 +26,31 @@ import com.yuka.musicplayer.model.ScannedMusicItem
 import com.yuka.musicplayer.model.SortField
 import com.yuka.musicplayer.model.SortOrder
 import com.yuka.musicplayer.model.TrackInfo
-import com.yuka.musicplayer.player.PrecomputedFlatLibrary
-import com.yuka.musicplayer.ui.dialogs.FilterSelectionModalSheet
-import com.yuka.musicplayer.ui.dialogs.FolderSortModalSheet
-import com.yuka.musicplayer.ui.dialogs.LibrarySortModalSheet
+import com.yuka.musicplayer.model.ViewState
+import com.yuka.musicplayer.ui.common.StableList
+import com.yuka.musicplayer.ui.common.StableRef
+import com.yuka.musicplayer.ui.common.StableSet
+import com.yuka.musicplayer.ui.navigation.LocalActiveMainTabState
+import com.yuka.musicplayer.ui.state.PrecomputedFlatLibrary
+import com.yuka.musicplayer.util.scanner.FolderBrowserSliceBuilder
 import com.yuka.musicplayer.util.FuzzySearchHelper
-import com.yuka.musicplayer.util.MusicScannerHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Material 3 Glassmorphic Library Screen:
- * - Search bar with Fuzzy Search (`FuzzySearchHelper`), folder picker & refresh actions.
- * - Multi-selection mode (Select All, Bulk to Playlist, Bulk Delete with warning).
- * - Sort Modal Sheet supporting 11 SortField criteria with Ascending/Descending order.
- * - Shuffle button to shuffle play library tracks.
- * - Category Filter chips (Artist, Genre, Album, Year, Format).
- * - Fast Scrollbar with A–Z bubble indicator.
- * - Flat track rows with real artwork thumbnails and 3-dot context menu.
+ * Material 3 Glassmorphic Library Screen coordinating All Songs and Folders tabs,
+ * multi-selection, sorting, category filtering, and back-navigation stack.
  */
 @Composable
 internal fun LibraryView(
-    musicRootDirectory: File,
-    scannedItems: List<ScannedMusicItem>,
+    musicRootDirectoryState: StableRef<File>,
+    scannedItemsState: StableList<ScannedMusicItem>,
     isScanning: Boolean,
-    currentTrack: TrackInfo?,
-    playlistSet: Set<String>,
+    currentTrackState: StableRef<TrackInfo?>,
+    playlistSetState: StableSet<String>,
     searchQuery: String,
     sortField: SortField = SortField.TITLE,
     sortOrder: SortOrder = SortOrder.ASCENDING,
@@ -55,41 +62,50 @@ internal fun LibraryView(
     onRefresh: () -> Unit,
     onChangeDirectory: () -> Unit,
     onTrackSelected: (ScannedMusicItem) -> Unit,
+    onSelectFolderTrack: ((ScannedMusicItem, List<File>) -> Unit)? = null,
     onTrackLongPressed: (File) -> Unit,
-    initialSelectedFile: File? = null,
+    initialSelectedFileState: StableRef<File?> = StableRef(null),
     onConsumedInitialSelectedFile: () -> Unit = {},
     isNowPlayingVisible: Boolean = false,
     onPlayFolderTracks: ((List<File>, Boolean) -> Unit)? = null,
     forcedTab: LibraryTabMode? = null,
     externalIsSelectionMode: Boolean? = null,
     onExternalSelectionModeChange: ((Boolean) -> Unit)? = null,
-    externalSelectedFilePaths: Set<String>? = null,
+    externalSelectedFilePathsState: StableSet<String>? = null,
     onExternalSelectedFilePathsChange: ((Set<String>) -> Unit)? = null,
     onVisibleSelectablePathsChanged: ((List<String>) -> Unit)? = null,
     isTabActive: Boolean = true,
-    precomputedRootFolderSlice: FolderBrowserSlice? = null,
+    isSearchOpen: Boolean = false,
+    precomputedRootFolderSliceState: StableRef<FolderBrowserSlice?> = StableRef(null),
     precomputedFlatLibrary: PrecomputedFlatLibrary? = null,
     topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier
 ) {
+    val musicRootDirectory = musicRootDirectoryState.value
+    val scannedItems = scannedItemsState.items
+    val currentTrack = currentTrackState.value
+    val initialSelectedFile = initialSelectedFileState.value
+    val externalSelectedFilePaths = externalSelectedFilePathsState?.items
+    val precomputedRootFolderSlice = precomputedRootFolderSliceState.value
     val focusManager = LocalFocusManager.current
     val lazyListState = rememberLazyListState()
 
-    // Library Tab Mode State (All Songs vs Folders)
-    var localSelectedTab by rememberSaveable { mutableStateOf(LibraryTabMode.ALL_SONGS) }
+    val localSelectedTab by rememberSaveable { mutableStateOf(LibraryTabMode.ALL_SONGS) }
     val selectedTab = forcedTab ?: localSelectedTab
     var currentFolderDirectory by remember(musicRootDirectory) { mutableStateOf(musicRootDirectory) }
     val folderListStates = remember(musicRootDirectory) { LinkedHashMap<String, LazyListState>() }
+    val resolveFolderListState: (String) -> LazyListState = remember(folderListStates) {
+        { path -> folderListStates.getOrPut(path) { LazyListState() } }
+    }
     val activeFolderStateKey = currentFolderDirectory.absolutePath
-    val folderLazyListState = remember(activeFolderStateKey, musicRootDirectory) {
-        folderListStates.getOrPut(activeFolderStateKey) { LazyListState() }
+    val folderLazyListState = remember(activeFolderStateKey, folderListStates) {
+        resolveFolderListState(activeFolderStateKey)
     }
     var folderSortField by rememberSaveable { mutableStateOf(FolderSortField.NAME) }
     var folderSortOrder by rememberSaveable { mutableStateOf(SortOrder.ASCENDING) }
     var showFolderSortModal by remember { mutableStateOf(false) }
 
-    // Reset scroll position cleanly to top whenever search query changes so exact match #1 is immediately visible
     LaunchedEffect(searchQuery) {
         if (lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 0) {
             lazyListState.scrollToItem(0)
@@ -99,18 +115,24 @@ internal fun LibraryView(
         }
     }
 
-    // Multi-Selection State (supports hoisted controller for unified OtoTopSearchHeader)
     var localSelectionMode by remember { mutableStateOf(false) }
     var localSelectedFilePaths by remember { mutableStateOf(setOf<String>()) }
     val isSelectionMode = externalIsSelectionMode ?: localSelectionMode
     val selectedFilePaths = externalSelectedFilePaths ?: localSelectedFilePaths
-    val setSelectionMode: (Boolean) -> Unit = { enabled ->
-        localSelectionMode = enabled
-        onExternalSelectionModeChange?.invoke(enabled)
+    val currentSelectionModeChange by rememberUpdatedState(onExternalSelectionModeChange)
+    val currentSelectedPathsChange by rememberUpdatedState(onExternalSelectedFilePathsChange)
+    val currentSelectedPathsState by rememberUpdatedState(selectedFilePaths)
+    val setSelectionMode: (Boolean) -> Unit = remember {
+        { enabled ->
+            localSelectionMode = enabled
+            currentSelectionModeChange?.invoke(enabled)
+        }
     }
-    val setSelectedFilePaths: (Set<String>) -> Unit = { next ->
-        localSelectedFilePaths = next
-        onExternalSelectedFilePathsChange?.invoke(next)
+    val setSelectedFilePaths: (Set<String>) -> Unit = remember {
+        { next ->
+            localSelectedFilePaths = next
+            currentSelectedPathsChange?.invoke(next)
+        }
     }
 
     LaunchedEffect(initialSelectedFile) {
@@ -121,9 +143,8 @@ internal fun LibraryView(
         }
     }
 
-    // Dialog & Filter States
     var showSortModal by remember { mutableStateOf(false) }
-    var activeFilterCategory by remember { mutableStateOf<String?>(null) } // "Artist", "Genre", "Album", "Year", "Format"
+    var activeFilterCategory by remember { mutableStateOf<String?>(null) }
     var showFilterChips by rememberSaveable { mutableStateOf(false) }
     var filterArtist by remember { mutableStateOf<String?>(null) }
     var filterGenre by remember { mutableStateOf<String?>(null) }
@@ -131,107 +152,51 @@ internal fun LibraryView(
     var filterYear by remember { mutableStateOf<String?>(null) }
     var filterFormat by remember { mutableStateOf<String?>(null) }
 
-    // Category Filtering + Relevance-Ranked Search (gated by active tab so Folders avoids redundant work)
     val filteredItems = remember(
-        selectedTab,
-        scannedItems,
-        searchQuery,
-        filterArtist,
-        filterGenre,
-        filterAlbum,
-        filterYear,
-        filterFormat
+        selectedTab, scannedItems, searchQuery,
+        filterArtist, filterGenre, filterAlbum, filterYear, filterFormat
     ) {
-        if (selectedTab != LibraryTabMode.ALL_SONGS) {
-            emptyList()
-        } else {
-            val hasCategoryFilter = filterArtist != null ||
-                filterGenre != null ||
-                filterAlbum != null ||
-                filterYear != null ||
-                filterFormat != null
-
-            val categoryFiltered = if (!hasCategoryFilter) {
-                scannedItems
-            } else {
-                scannedItems.filter { item ->
-                    if (filterArtist != null && (item.artist.ifBlank { "Unknown Artist" }) != filterArtist) return@filter false
-                    if (filterGenre != null && (item.genre.ifBlank { "Unknown Genre" }) != filterGenre) return@filter false
-                    if (filterAlbum != null && (item.album.ifBlank { "Unknown Album" }) != filterAlbum) return@filter false
-                    if (filterYear != null && ((if (item.year > 0) item.year.toString() else "Unknown Year") != filterYear)) return@filter false
-                    if (filterFormat != null && item.formatLabel != filterFormat) return@filter false
-                    true
-                }
-            }
-            if (searchQuery.isBlank()) {
-                categoryFiltered
-            } else {
-                FuzzySearchHelper.rankTracks(categoryFiltered, searchQuery)
-            }
-        }
+        if (selectedTab != LibraryTabMode.ALL_SONGS) emptyList()
+        else LibraryFilterAndFolderState.filterAndRankAllSongs(
+            scannedItems = scannedItems,
+            searchQuery = searchQuery,
+            filterArtist = filterArtist,
+            filterGenre = filterGenre,
+            filterAlbum = filterAlbum,
+            filterYear = filterYear,
+            filterFormat = filterFormat
+        )
     }
 
-    // Fast Scroller adaptive label provider for All Songs across all 12 SortFields
     val letterProvider: (Int) -> String = remember(filteredItems, sortField) {
         { targetIndex ->
             if (targetIndex in filteredItems.indices) {
                 LibrarySortPresentation.formatFastScrollLabel(filteredItems[targetIndex], sortField)
-            } else {
-                "#"
-            }
+            } else "#"
         }
     }
 
-    // Folder calculations
     val isInsideSubfolder = remember(musicRootDirectory, currentFolderDirectory, selectedTab) {
-        if (selectedTab != LibraryTabMode.FOLDERS) false
-        else {
-            val rootPath = MusicScannerHelper.normalizeFolderPath(musicRootDirectory.path)
-            val curPath = MusicScannerHelper.normalizeFolderPath(currentFolderDirectory.path)
-            val rootPrefix = if (rootPath == "/") "/" else "$rootPath/"
-            curPath != rootPath && curPath.startsWith(rootPrefix)
-        }
+        selectedTab == LibraryTabMode.FOLDERS &&
+            LibraryFilterAndFolderState.isInsideSubfolder(musicRootDirectory, currentFolderDirectory)
     }
-
     val breadcrumbs = remember(musicRootDirectory, currentFolderDirectory, selectedTab) {
         if (selectedTab != LibraryTabMode.FOLDERS) emptyList()
-        else {
-            val rootPath = MusicScannerHelper.normalizeFolderPath(musicRootDirectory.path)
-            val curPath = MusicScannerHelper.normalizeFolderPath(currentFolderDirectory.path)
-            val rootPrefix = if (rootPath == "/") "/" else "$rootPath/"
-            val rootFile = File(rootPath)
-            if (curPath == rootPath || !curPath.startsWith(rootPrefix)) {
-                listOf(rootFile)
-            } else {
-                val relSegments = curPath.substring(rootPrefix.length).split('/').filter { it.isNotEmpty() }
-                val list = ArrayList<File>(relSegments.size + 1)
-                list.add(rootFile)
-                var runningPath = rootPath
-                for (seg in relSegments) {
-                    runningPath = if (runningPath == "/") "/$seg" else "$runningPath/$seg"
-                    list.add(File(runningPath))
-                }
-                list
-            }
-        }
+        else LibraryFilterAndFolderState.buildBreadcrumbs(musicRootDirectory, currentFolderDirectory)
     }
 
     val isAtRootFolder = currentFolderDirectory.absolutePath == musicRootDirectory.absolutePath
     val producedFolderSlice by produceState<FolderBrowserSlice?>(
         initialValue = if (isAtRootFolder) precomputedRootFolderSlice else null,
-        selectedTab,
-        musicRootDirectory,
-        currentFolderDirectory,
-        scannedItems,
-        precomputedRootFolderSlice
+        selectedTab, musicRootDirectory, currentFolderDirectory, scannedItems, precomputedRootFolderSlice
     ) {
         if (selectedTab != LibraryTabMode.FOLDERS) return@produceState
         if (isAtRootFolder && precomputedRootFolderSlice != null) {
             value = precomputedRootFolderSlice
             return@produceState
         }
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            MusicScannerHelper.buildFolderBrowserSliceUnordered(
+        value = withContext(Dispatchers.Default) {
+            FolderBrowserSliceBuilder.buildFolderBrowserSliceUnordered(
                 rootDir = musicRootDirectory,
                 currentDir = currentFolderDirectory,
                 scannedItems = scannedItems
@@ -250,42 +215,25 @@ internal fun LibraryView(
     )
 
     val sortedSubfolders = remember(selectedTab, rawFolderSlice.subfolders, folderSortField, folderSortOrder) {
-        if (selectedTab != LibraryTabMode.FOLDERS) {
-            emptyList()
-        } else {
-            MusicScannerHelper.sortFolderNodes(
-                nodes = rawFolderSlice.subfolders,
-                folderSortField = folderSortField,
-                folderSortOrder = folderSortOrder
-            )
-        }
+        if (selectedTab != LibraryTabMode.FOLDERS) emptyList()
+        else FolderBrowserSliceBuilder.sortFolderNodes(rawFolderSlice.subfolders, folderSortField, folderSortOrder)
     }
-
-    val currentFolderPlayableTracks = rawFolderSlice.allRecursivePlayableFiles
-
     val searchFilteredSubfolders = remember(selectedTab, sortedSubfolders, searchQuery) {
-        if (selectedTab != LibraryTabMode.FOLDERS) {
-            emptyList()
-        } else if (searchQuery.isBlank()) {
-            sortedSubfolders
-        } else {
-            FuzzySearchHelper.rankItems(sortedSubfolders, searchQuery) { node ->
-                listOf(FuzzySearchHelper.WeightedField(node.name, weight = 1.0, allowFuzzy = true))
-            }
-        }
+        if (selectedTab != LibraryTabMode.FOLDERS) emptyList()
+        else LibraryFilterAndFolderState.filterSubfolders(sortedSubfolders, searchQuery)
     }
-
     val searchFilteredDirectTracks = remember(selectedTab, rawFolderSlice.directTracks, searchQuery) {
-        if (selectedTab != LibraryTabMode.FOLDERS) {
-            emptyList()
-        } else if (searchQuery.isBlank()) {
-            rawFolderSlice.directTracks
-        } else {
-            FuzzySearchHelper.rankTracks(rawFolderSlice.directTracks, searchQuery)
-        }
+        if (selectedTab != LibraryTabMode.FOLDERS) emptyList()
+        else if (searchQuery.isBlank()) rawFolderSlice.directTracks
+        else FuzzySearchHelper.rankTracks(rawFolderSlice.directTracks, searchQuery)
     }
 
-    LaunchedEffect(selectedTab, isSelectionMode, filteredItems, searchFilteredDirectTracks) {
+    val activeMainTab = LocalActiveMainTabState.current?.value
+    val expectedMainTab = if (selectedTab == LibraryTabMode.ALL_SONGS) ViewState.LIBRARY else ViewState.FOLDERS
+    val isTabCurrentlyActive = (if (activeMainTab != null) activeMainTab == expectedMainTab else isTabActive) && !isSearchOpen
+
+    LaunchedEffect(isTabCurrentlyActive, selectedTab, isSelectionMode, filteredItems, searchFilteredDirectTracks) {
+        if (!isTabCurrentlyActive) return@LaunchedEffect
         if (!isSelectionMode) {
             onVisibleSelectablePathsChanged?.invoke(emptyList())
         } else {
@@ -298,35 +246,28 @@ internal fun LibraryView(
     }
 
     val hasActiveCategoryFilters = filterArtist != null ||
-        filterGenre != null ||
-        filterAlbum != null ||
-        filterYear != null ||
-        filterFormat != null
+        filterGenre != null || filterAlbum != null || filterYear != null || filterFormat != null
 
-    // Back handler for clearing active category filters in Songs tab
-    BackHandler(enabled = isTabActive && !isNowPlayingVisible && !isSelectionMode && selectedTab == LibraryTabMode.ALL_SONGS && hasActiveCategoryFilters) {
-        filterArtist = null
-        filterGenre = null
-        filterAlbum = null
-        filterYear = null
-        filterFormat = null
-    }
-
-    // Back handler for navigating up folder hierarchy
-    BackHandler(enabled = isTabActive && !isNowPlayingVisible && !isSelectionMode && searchQuery.isEmpty() && selectedTab == LibraryTabMode.FOLDERS && isInsideSubfolder) {
-        val rootPath = MusicScannerHelper.normalizeFolderPath(musicRootDirectory.path)
-        val curPath = MusicScannerHelper.normalizeFolderPath(currentFolderDirectory.path)
-        val rootPrefix = if (rootPath == "/") "/" else "$rootPath/"
-        val parent = File(curPath).parentFile
-        val parentPath = parent?.path?.let { MusicScannerHelper.normalizeFolderPath(it) } ?: ""
-        if (parent != null && (parentPath == rootPath || parentPath.startsWith(rootPrefix))) {
-            currentFolderDirectory = parent
-        } else {
-            currentFolderDirectory = musicRootDirectory
+    LibraryTabScopedBackHandlers(
+        fallbackIsTabActive = isTabActive,
+        selectedTab = selectedTab,
+        isNowPlayingVisible = isNowPlayingVisible,
+        isSelectionMode = isSelectionMode,
+        searchQuery = searchQuery,
+        hasActiveCategoryFilters = hasActiveCategoryFilters,
+        isInsideSubfolder = isInsideSubfolder,
+        onClearCategoryFilters = {
+            filterArtist = null
+            filterGenre = null
+            filterAlbum = null
+            filterYear = null
+            filterFormat = null
+        },
+        onNavigateParentFolder = {
+            currentFolderDirectory = LibraryFilterAndFolderState.resolveParentOrRoot(musicRootDirectory, currentFolderDirectory)
         }
-    }
+    )
 
-    // Observe scroll transitions without causing LibraryView recomposition on every frame
     LaunchedEffect(lazyListState, folderLazyListState) {
         snapshotFlow { lazyListState.isScrollInProgress || folderLazyListState.isScrollInProgress }
             .distinctUntilChanged()
@@ -334,15 +275,42 @@ internal fun LibraryView(
             .collect { focusManager.clearFocus() }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(top = topContentPadding)
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+    val onToggleTrackSelection: (String) -> Unit = remember {
+        { path ->
+            val current = currentSelectedPathsState
+            val next = if (current.contains(path)) current - path else current + path
+            setSelectedFilePaths(next)
+            if (next.isEmpty()) setSelectionMode(false)
+        }
+    }
+    val openSortModalCallback = remember { { showSortModal = true } }
+    val toggleFilterChipsCallback = remember { { showFilterChips = !showFilterChips } }
+    val openFilterCategoryCallback = remember { { cat: String -> activeFilterCategory = cat } }
+    val clearArtistCallback = remember { { filterArtist = null } }
+    val clearGenreCallback = remember { { filterGenre = null } }
+    val clearAlbumCallback = remember { { filterAlbum = null } }
+    val clearYearCallback = remember { { filterYear = null } }
+    val clearFormatCallback = remember { { filterFormat = null } }
+    val openFolderSortModalCallback = remember { { showFolderSortModal = true } }
+    val navigateToFolderCallback = remember { { dir: File -> currentFolderDirectory = dir } }
+
+    val filteredItemsWrapper = remember(filteredItems) { StableList(filteredItems) }
+    val activeSelectedPathsWrapper = externalSelectedFilePathsState
+        ?: remember(localSelectedFilePaths) { StableSet(localSelectedFilePaths) }
+    val rawFolderSliceWrapper = remember(rawFolderSlice) { StableRef(rawFolderSlice) }
+    val subfoldersWrapper = remember(searchFilteredSubfolders) { StableList(searchFilteredSubfolders) }
+    val directTracksWrapper = remember(searchFilteredDirectTracks) { StableList(searchFilteredDirectTracks) }
+    val playableTracksWrapper = remember(rawFolderSlice.allRecursivePlayableFiles) {
+        StableList(rawFolderSlice.allRecursivePlayableFiles)
+    }
+    val breadcrumbsWrapper = remember(breadcrumbs) { StableList(breadcrumbs) }
+
+    Box(
+        modifier = modifier.fillMaxSize()
     ) {
         if (selectedTab == LibraryTabMode.ALL_SONGS) {
             LibraryAllSongsSection(
-                filteredItems = filteredItems,
+                filteredItemsState = filteredItemsWrapper,
                 isMusicDirectoryConfigured = isMusicDirectoryConfigured,
                 isScanning = isScanning,
                 searchQuery = searchQuery,
@@ -353,159 +321,141 @@ internal fun LibraryView(
                 onChangeDirectory = onChangeDirectory,
                 sortField = sortField,
                 sortOrder = sortOrder,
-                onOpenSortModal = { showSortModal = true },
+                onOpenSortModal = openSortModalCallback,
                 onShufflePlay = onShufflePlay,
                 showFilterChips = showFilterChips,
-                onToggleFilterChips = { showFilterChips = !showFilterChips },
+                onToggleFilterChips = toggleFilterChipsCallback,
                 filterArtist = filterArtist,
                 filterGenre = filterGenre,
                 filterAlbum = filterAlbum,
                 filterYear = filterYear,
                 filterFormat = filterFormat,
-                onOpenFilterCategory = { activeFilterCategory = it },
-                onClearArtist = { filterArtist = null },
-                onClearGenre = { filterGenre = null },
-                onClearAlbum = { filterAlbum = null },
-                onClearYear = { filterYear = null },
-                onClearFormat = { filterFormat = null },
+                onOpenFilterCategory = openFilterCategoryCallback,
+                onClearArtist = clearArtistCallback,
+                onClearGenre = clearGenreCallback,
+                onClearAlbum = clearAlbumCallback,
+                onClearYear = clearYearCallback,
+                onClearFormat = clearFormatCallback,
                 lazyListState = lazyListState,
                 letterProvider = letterProvider,
                 currentPlayingPath = currentTrack?.file?.absolutePath,
-                playlistSet = playlistSet,
+                playlistSetState = playlistSetState,
                 isSelectionMode = isSelectionMode,
-                selectedFilePaths = selectedFilePaths,
-                onToggleTrackSelection = { path ->
-                    val next = if (selectedFilePaths.contains(path)) selectedFilePaths - path else selectedFilePaths + path
-                    setSelectedFilePaths(next)
-                    if (next.isEmpty()) setSelectionMode(false)
-                },
+                selectedFilePathsState = activeSelectedPathsWrapper,
+                onToggleTrackSelection = onToggleTrackSelection,
+                onSelectedFilePathsChange = setSelectedFilePaths,
                 onTrackSelected = onTrackSelected,
                 onTrackLongPressed = onTrackLongPressed,
                 precomputedFlatLibrary = precomputedFlatLibrary,
+                topContentPadding = topContentPadding,
                 bottomContentPadding = bottomContentPadding
             )
         } else {
             LibraryFolderBrowserSection(
-                rawFolderSlice = rawFolderSlice,
-                subfolders = searchFilteredSubfolders,
-                directTracks = searchFilteredDirectTracks,
+                rawFolderSliceState = rawFolderSliceWrapper,
+                subfoldersState = subfoldersWrapper,
+                directTracksState = directTracksWrapper,
                 isMusicDirectoryConfigured = isMusicDirectoryConfigured,
                 isScanning = isScanning,
                 searchQuery = searchQuery,
                 folderSortField = folderSortField,
                 folderSortOrder = folderSortOrder,
-                onOpenFolderSortModal = { showFolderSortModal = true },
+                onOpenFolderSortModal = openFolderSortModalCallback,
                 onPlayFolderTracks = onPlayFolderTracks,
-                currentFolderPlayableTracks = currentFolderPlayableTracks,
-                breadcrumbs = breadcrumbs,
-                musicRootDirectory = musicRootDirectory,
-                onNavigateToFolder = { currentFolderDirectory = it },
-                folderLazyListState = folderLazyListState,
+                currentFolderPlayableTracksState = playableTracksWrapper,
+                breadcrumbsState = breadcrumbsWrapper,
+                musicRootDirectoryState = musicRootDirectoryState,
+                onNavigateToFolder = navigateToFolderCallback,
+                resolveFolderListState = resolveFolderListState,
                 currentPlayingPath = currentTrack?.file?.absolutePath,
-                playlistSet = playlistSet,
+                playlistSetState = playlistSetState,
                 isSelectionMode = isSelectionMode,
-                selectedFilePaths = selectedFilePaths,
-                onToggleTrackSelection = { path ->
-                    val next = if (selectedFilePaths.contains(path)) selectedFilePaths - path else selectedFilePaths + path
-                    setSelectedFilePaths(next)
-                    if (next.isEmpty()) setSelectionMode(false)
-                },
+                selectedFilePathsState = activeSelectedPathsWrapper,
+                onToggleTrackSelection = onToggleTrackSelection,
+                onSelectedFilePathsChange = setSelectedFilePaths,
                 onTrackSelected = onTrackSelected,
+                onSelectFolderTrack = onSelectFolderTrack,
                 onTrackLongPressed = onTrackLongPressed,
                 onChangeDirectory = onChangeDirectory,
+                topContentPadding = topContentPadding,
                 bottomContentPadding = bottomContentPadding
             )
         }
     }
 
-    // Mount only sheets belonging to the active tab so unused sheets add zero composition overhead
-    if (selectedTab == LibraryTabMode.ALL_SONGS) {
-        LibrarySortModalSheet(
-            visible = showSortModal,
-            currentField = sortField,
-            currentOrder = sortOrder,
-            onDismissRequest = { showSortModal = false },
-            onApplySort = { field, order ->
-                onSelectSortField?.invoke(field, order)
+    LibraryModalSheetsHost(
+        selectedTab = selectedTab,
+        scannedItems = scannedItems,
+        showSortModal = showSortModal,
+        sortField = sortField,
+        sortOrder = sortOrder,
+        activeFilterCategory = activeFilterCategory,
+        filterArtist = filterArtist,
+        filterGenre = filterGenre,
+        filterAlbum = filterAlbum,
+        filterYear = filterYear,
+        filterFormat = filterFormat,
+        showFolderSortModal = showFolderSortModal,
+        folderSortField = folderSortField,
+        folderSortOrder = folderSortOrder,
+        onDismissSortModal = { showSortModal = false },
+        onApplySort = { field, order -> onSelectSortField?.invoke(field, order) },
+        onDismissFilterCategory = { activeFilterCategory = null },
+        onSelectFilterOption = { category, selected ->
+            when (category) {
+                "Artist" -> filterArtist = selected
+                "Genre" -> filterGenre = selected
+                "Album" -> filterAlbum = selected
+                "Year" -> filterYear = selected
+                "Format" -> filterFormat = selected
             }
-        )
+        },
+        onDismissFolderSortModal = { showFolderSortModal = false },
+        onApplyFolderSort = { field, order ->
+            folderSortField = field
+            folderSortOrder = order
+            showFolderSortModal = false
+        }
+    )
+}
 
-        var lastFilterCategory by remember { mutableStateOf("Artist") }
-        if (activeFilterCategory != null) {
-            lastFilterCategory = activeFilterCategory!!
+@Composable
+private fun LibraryTabScopedBackHandlers(
+    fallbackIsTabActive: Boolean,
+    selectedTab: LibraryTabMode,
+    isNowPlayingVisible: Boolean,
+    isSelectionMode: Boolean,
+    searchQuery: String,
+    hasActiveCategoryFilters: Boolean,
+    isInsideSubfolder: Boolean,
+    onClearCategoryFilters: () -> Unit,
+    onNavigateParentFolder: () -> Unit
+) {
+    val activeMainTab = LocalActiveMainTabState.current?.value
+    val isTabCurrentlyActive = when (activeMainTab) {
+        null -> fallbackIsTabActive
+        else -> when (selectedTab) {
+            LibraryTabMode.ALL_SONGS -> activeMainTab == ViewState.LIBRARY
+            LibraryTabMode.FOLDERS -> activeMainTab == ViewState.FOLDERS
         }
-        val cat = activeFilterCategory ?: lastFilterCategory
-        val isFilterOpen = activeFilterCategory != null
-        val options: List<Pair<String, Int>> = remember(scannedItems, cat, isFilterOpen) {
-            if (!isFilterOpen) emptyList()
-            else when (cat) {
-                "Artist" -> scannedItems
-                    .map { it.artist.ifBlank { "Unknown Artist" } }
-                    .groupingBy { it }
-                    .eachCount()
-                    .toList()
-                    .sortedByDescending { it.second }
-                "Genre" -> scannedItems
-                    .map { it.genre.ifBlank { "Unknown Genre" } }
-                    .groupingBy { it }
-                    .eachCount()
-                    .toList()
-                    .sortedByDescending { it.second }
-                "Album" -> scannedItems
-                    .map { it.album.ifBlank { "Unknown Album" } }
-                    .groupingBy { it }
-                    .eachCount()
-                    .toList()
-                    .sortedByDescending { it.second }
-                "Year" -> scannedItems
-                    .map { if (it.year > 0) it.year.toString() else "Unknown Year" }
-                    .groupingBy { it }
-                    .eachCount()
-                    .toList()
-                    .sortedByDescending { it.first }
-                "Format" -> scannedItems
-                    .groupingBy { it.formatLabel }
-                    .eachCount()
-                    .toList()
-                    .sortedByDescending { it.second }
-                else -> emptyList()
-            }
-        }
-        val currentVal = when (cat) {
-            "Artist" -> filterArtist
-            "Genre" -> filterGenre
-            "Album" -> filterAlbum
-            "Year" -> filterYear
-            "Format" -> filterFormat
-            else -> null
-        }
-        FilterSelectionModalSheet(
-            visible = activeFilterCategory != null,
-            title = cat,
-            options = options,
-            selectedValue = currentVal,
-            onDismissRequest = { activeFilterCategory = null },
-            onSelectOption = { selected ->
-                when (cat) {
-                    "Artist" -> filterArtist = selected
-                    "Genre" -> filterGenre = selected
-                    "Album" -> filterAlbum = selected
-                    "Year" -> filterYear = selected
-                    "Format" -> filterFormat = selected
-                }
-            }
-        )
-    } else {
-        FolderSortModalSheet(
-            visible = showFolderSortModal,
-            currentField = folderSortField,
-            currentOrder = folderSortOrder,
-            onDismissRequest = { showFolderSortModal = false },
-            onApplySort = { field, order ->
-                folderSortField = field
-                folderSortOrder = order
-                showFolderSortModal = false
-            }
-        )
     }
+
+    BackHandler(
+        enabled = isTabCurrentlyActive &&
+            !isNowPlayingVisible &&
+            !isSelectionMode &&
+            selectedTab == LibraryTabMode.ALL_SONGS &&
+            hasActiveCategoryFilters,
+        onBack = onClearCategoryFilters
+    )
+
+    BackHandler(
+        enabled = isTabCurrentlyActive &&
+            !isNowPlayingVisible &&
+            !isSelectionMode &&
+            searchQuery.isEmpty() &&
+            selectedTab == LibraryTabMode.FOLDERS &&
+            isInsideSubfolder,
+        onBack = onNavigateParentFolder
+    )
 }

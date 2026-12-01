@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.views
+package com.yuka.musicplayer.ui.views.library
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame

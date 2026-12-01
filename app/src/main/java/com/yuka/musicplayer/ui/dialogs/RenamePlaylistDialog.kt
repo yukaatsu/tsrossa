@@ -10,7 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.ui.components.CyberBottomSheet
@@ -30,6 +30,7 @@ fun RenamePlaylistDialog(
 ) {
     var newName by remember(visible, currentName) { mutableStateOf(currentName) }
     val accent = LocalAccentColor.current
+    val focusManager = LocalFocusManager.current
 
     CyberBottomSheet(
         visible = visible,
@@ -41,12 +42,16 @@ fun RenamePlaylistDialog(
             title = "Rename Playlist",
             description = "Enter a new name for this playlist.",
             negativeText = "Cancel",
-            onNegative = onDismissRequest,
+            onNegative = {
+                focusManager.clearFocus(force = true)
+                onDismissRequest()
+            },
             positiveText = "Save",
             positiveEnabled = newName.isNotBlank(),
             onPositive = {
                 val trimmed = newName.trim()
                 if (trimmed.isNotEmpty()) {
+                    focusManager.clearFocus(force = true)
                     onConfirmRename(trimmed)
                 }
             }

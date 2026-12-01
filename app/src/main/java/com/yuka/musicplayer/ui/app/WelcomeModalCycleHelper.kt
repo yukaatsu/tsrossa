@@ -13,7 +13,9 @@ import com.yuka.musicplayer.model.TrackInfo
 import com.yuka.musicplayer.update.UpdateCheckState
 import kotlin.random.Random
 
-fun pickNextRandomModal(prefs: SharedPreferences): String {
+    private var hasEvaluatedStartupModalSession = false
+
+    fun pickNextRandomModal(prefs: SharedPreferences): String {
     val lastType = prefs.getString("modal_cycle_last_type", "") ?: ""
     val streak = prefs.getInt("modal_cycle_streak_count", 0)
     val chosen = if (streak >= 2 && (lastType == "DONATION" || lastType == "DISCORD")) {
@@ -125,8 +127,8 @@ fun rememberWelcomeModalCycleState(
 
     // Cold Start modal cycle check - only runs once per app process launch!
     LaunchedEffect(Unit) {
-        if (!AudioPlayerManager.hasEvaluatedStartupModalSession) {
-            AudioPlayerManager.hasEvaluatedStartupModalSession = true
+        if (!hasEvaluatedStartupModalSession) {
+            hasEvaluatedStartupModalSession = true
             advanceReopenModalCycle(sharedPref) { selected ->
                 if (reopenActiveModalType == null) {
                     reopenActiveModalType = selected

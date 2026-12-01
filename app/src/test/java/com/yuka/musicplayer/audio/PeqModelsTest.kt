@@ -2,6 +2,13 @@ package com.yuka.musicplayer.audio
 
 import org.junit.Assert.*
 import org.junit.Test
+import com.yuka.musicplayer.audio.peq.ACOUSTIC_ROLES
+import com.yuka.musicplayer.audio.peq.PeqConfiguration
+import com.yuka.musicplayer.audio.peq.PeqEvaluator
+import com.yuka.musicplayer.audio.peq.PeqFilterType
+import com.yuka.musicplayer.audio.peq.PeqPreferencesHelper
+import com.yuka.musicplayer.audio.peq.PeqPresets
+import com.yuka.musicplayer.audio.peq.UserPeqPreset
 
 class PeqModelsTest {
 

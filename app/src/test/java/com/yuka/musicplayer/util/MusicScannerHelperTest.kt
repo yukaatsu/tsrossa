@@ -5,6 +5,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import com.yuka.musicplayer.util.scanner.AudioDiscoveryEngine
+import com.yuka.musicplayer.util.scanner.FolderBrowserSliceBuilder
+import com.yuka.musicplayer.util.scanner.MediaStoreDiscoveryFallback
+import com.yuka.musicplayer.util.scanner.SafTreeDiscoveryBridge
 
 class MusicScannerHelperTest {
 
@@ -23,7 +27,7 @@ class MusicScannerHelperTest {
         val hiddenDir = File(root, ".thumbnails").apply { mkdirs() }
         File(hiddenDir, "thumb.flac").apply { createNewFile() }
 
-        val scanned = MusicScannerHelper.scanMusicDirectory(root)
+        val scanned = AudioDiscoveryEngine.scanMusicDirectory(root)
 
         assertEquals(4, scanned.size) // 2 supported + 2 unsupported audio
         val flacItem = scanned.first { it.file.name == "song1.flac" }
@@ -36,7 +40,7 @@ class MusicScannerHelperTest {
         assertEquals("MP3", mp3Item.formatLabel)
 
         // Verify playable extraction ignores MP3/M4A
-        val playable = MusicScannerHelper.filterPlayableFiles(scanned)
+        val playable = AudioDiscoveryEngine.filterPlayableFiles(scanned)
         assertEquals(2, playable.size)
         val playablePaths = playable.map { it.canonicalPath }.toSet()
         assertTrue(playablePaths.contains(flacFile.canonicalPath))
@@ -49,11 +53,11 @@ class MusicScannerHelperTest {
     fun testBreadcrumbExtraction() {
         val root = File("/sdcard/Music")
         val track = File("/sdcard/Music/Deep/Nested/Folder/track.flac")
-        val breadcrumb = MusicScannerHelper.getRelativeBreadcrumb(track, root)
+        val breadcrumb = AudioDiscoveryEngine.getRelativeBreadcrumb(track, root)
         assertEquals("Deep / Nested / Folder", breadcrumb)
 
         val rootTrack = File("/sdcard/Music/root_track.flac")
-        val rootBreadcrumb = MusicScannerHelper.getRelativeBreadcrumb(rootTrack, root)
+        val rootBreadcrumb = AudioDiscoveryEngine.getRelativeBreadcrumb(rootTrack, root)
         assertEquals("", rootBreadcrumb)
     }
 
@@ -67,7 +71,7 @@ class MusicScannerHelperTest {
         File(audiophileDir, ".nomedia").apply { createNewFile() }
         File(audiophileDir, "hires.flac").apply { createNewFile() }
 
-        val scanned = MusicScannerHelper.scanMusicDirectory(root)
+        val scanned = AudioDiscoveryEngine.scanMusicDirectory(root)
         assertEquals(2, scanned.size)
         val names = scanned.map { it.file.name }.toSet()
         assertTrue(names.contains("song1.flac"))
@@ -83,7 +87,7 @@ class MusicScannerHelperTest {
         val hiddenDir = File(root, ".thumbnails").apply { mkdirs() }
         File(hiddenDir, "thumb.flac").apply { createNewFile() }
 
-        val scanned = MusicScannerHelper.scanMusicDirectory(root)
+        val scanned = AudioDiscoveryEngine.scanMusicDirectory(root)
         assertEquals(1, scanned.size)
         assertEquals("song1.flac", scanned[0].file.name)
     }
@@ -95,7 +99,7 @@ class MusicScannerHelperTest {
         File(root, "TEST2.Wav").apply { createNewFile() }
         File(root, "TEST3.Mp3").apply { createNewFile() }
 
-        val scanned = MusicScannerHelper.scanMusicDirectory(root)
+        val scanned = AudioDiscoveryEngine.scanMusicDirectory(root)
         assertEquals(3, scanned.size)
         assertTrue(scanned.first { it.file.name == "TEST1.FLAC" }.isSupported)
         assertTrue(scanned.first { it.file.name == "TEST2.Wav" }.isSupported)
@@ -108,7 +112,7 @@ class MusicScannerHelperTest {
         val deep = File(root, "Level1/Level2/Level3").apply { mkdirs() }
         File(deep, "deep.flac").apply { createNewFile() }
 
-        val scanned = MusicScannerHelper.scanMusicDirectory(File(root.absolutePath + "/"))
+        val scanned = AudioDiscoveryEngine.scanMusicDirectory(File(root.absolutePath + "/"))
         assertEquals(1, scanned.size)
         assertEquals("Level1 / Level2 / Level3", scanned[0].breadcrumb)
     }
@@ -117,7 +121,7 @@ class MusicScannerHelperTest {
     fun testGetRelativeBreadcrumbRejectsSiblingFolderWithSamePrefix() {
         val root = File("/storage/emulated/0/Music")
         val siblingTrack = File("/storage/emulated/0/Music2/Rock/song.flac")
-        val breadcrumb = MusicScannerHelper.getRelativeBreadcrumb(siblingTrack, root)
+        val breadcrumb = AudioDiscoveryEngine.getRelativeBreadcrumb(siblingTrack, root)
         assertEquals("", breadcrumb)
     }
 
@@ -172,7 +176,7 @@ class MusicScannerHelperTest {
 
         flacFile.writeBytes(bos.toByteArray())
 
-        val scanned = MusicScannerHelper.scanMusicDirectory(root)
+        val scanned = AudioDiscoveryEngine.scanMusicDirectory(root)
         assertEquals(1, scanned.size)
         val item = scanned[0]
         assertEquals("Stairway to Heaven", item.title)
@@ -193,7 +197,7 @@ class MusicScannerHelperTest {
         val f4 = File(albumDir, "lyrics.lrc").apply { createNewFile() }
         val f5 = File(albumDir, ".nomedia").apply { createNewFile() }
 
-        val discovered = MusicScannerHelper.discoverAudioFilesResilient(root, context = null, isForceRescan = false)
+        val discovered = AudioDiscoveryEngine.discoverAudioFilesResilient(root, context = null, isForceRescan = false)
         assertEquals(3, discovered.size) // flac, wav, mp3 (lrc and .nomedia excluded)
         val names = discovered.map { it.name }.toSet()
         assertTrue(names.contains("01.flac"))
@@ -208,33 +212,33 @@ class MusicScannerHelperTest {
         val albumDir = File(root, "Album").apply { mkdirs() }
         File(albumDir, "track.flac").apply { createNewFile() }
 
-        val scanned = MusicScannerHelper.scanMusicDirectory(root, context = null, isForceRescan = true)
+        val scanned = AudioDiscoveryEngine.scanMusicDirectory(root, context = null, isForceRescan = true)
         assertEquals(1, scanned.size)
         assertEquals("track.flac", scanned[0].file.name)
     }
 
     @Test
     fun testEscapeSqlLike() {
-        assertEquals("/storage/emulated/0/Music", MusicScannerHelper.escapeSqlLike("/storage/emulated/0/Music"))
-        assertEquals("/storage/emulated/0/AC\\_DC/100\\%", MusicScannerHelper.escapeSqlLike("/storage/emulated/0/AC_DC/100%"))
-        assertEquals("path\\\\with\\\\backslash", MusicScannerHelper.escapeSqlLike("path\\with\\backslash"))
+        assertEquals("/storage/emulated/0/Music", MediaStoreDiscoveryFallback.escapeSqlLike("/storage/emulated/0/Music"))
+        assertEquals("/storage/emulated/0/AC\\_DC/100\\%", MediaStoreDiscoveryFallback.escapeSqlLike("/storage/emulated/0/AC_DC/100%"))
+        assertEquals("path\\\\with\\\\backslash", MediaStoreDiscoveryFallback.escapeSqlLike("path\\with\\backslash"))
     }
 
     @Test
     fun testResolveSafDocumentIdToFile() {
-        val primaryResolved = MusicScannerHelper.resolveSafDocumentIdToFile("primary:Music/Album/song.flac")
+        val primaryResolved = SafTreeDiscoveryBridge.resolveSafDocumentIdToFile("primary:Music/Album/song.flac")
         assertNotNull(primaryResolved)
         assertTrue(primaryResolved!!.path.endsWith("Music/Album/song.flac"))
 
-        val sdcardResolved = MusicScannerHelper.resolveSafDocumentIdToFile("1234-5678:HiRes/track.flac")
+        val sdcardResolved = SafTreeDiscoveryBridge.resolveSafDocumentIdToFile("1234-5678:HiRes/track.flac")
         assertNotNull(sdcardResolved)
         assertEquals("/storage/1234-5678/HiRes/track.flac", sdcardResolved!!.path)
 
-        val directResolved = MusicScannerHelper.resolveSafDocumentIdToFile("/storage/emulated/0/Music/song.wav")
+        val directResolved = SafTreeDiscoveryBridge.resolveSafDocumentIdToFile("/storage/emulated/0/Music/song.wav")
         assertNotNull(directResolved)
         assertEquals("/storage/emulated/0/Music/song.wav", directResolved!!.path)
 
-        assertNull(MusicScannerHelper.resolveSafDocumentIdToFile(""))
+        assertNull(SafTreeDiscoveryBridge.resolveSafDocumentIdToFile(""))
     }
 
     @Test
@@ -244,12 +248,12 @@ class MusicScannerHelperTest {
         val nomediaFile = File(ancestorDir, ".nomedia").apply { createNewFile() }
         val musicChild = File(ancestorDir, "Sub/ChildMusic").apply { mkdirs() }
 
-        val blocking = MusicScannerHelper.findBlockingNomediaFiles(musicChild)
+        val blocking = AudioDiscoveryEngine.findBlockingNomediaFiles(musicChild)
         assertEquals(1, blocking.size)
-        assertEquals(MusicScannerHelper.canonicalizeFile(nomediaFile).absolutePath, blocking[0])
+        assertEquals(AudioDiscoveryEngine.canonicalizeFile(nomediaFile).absolutePath, blocking[0])
 
         val cleanDir = File(root, "Clean/Music").apply { mkdirs() }
-        val cleanBlocking = MusicScannerHelper.findBlockingNomediaFiles(cleanDir)
+        val cleanBlocking = AudioDiscoveryEngine.findBlockingNomediaFiles(cleanDir)
         assertTrue(cleanBlocking.isEmpty())
     }
 
@@ -259,8 +263,8 @@ class MusicScannerHelperTest {
         val album = File(root, "HiRes").apply { mkdirs() }
         File(album, "audio.flac").apply { createNewFile() }
 
-        MusicScannerHelper.discoverAudioFilesResilient(root, context = null, isForceRescan = true)
-        val diag = MusicScannerHelper.lastScanDiagnostics
+        AudioDiscoveryEngine.discoverAudioFilesResilient(root, context = null, isForceRescan = true)
+        val diag = AudioDiscoveryEngine.lastScanDiagnostics
         assertNotNull(diag)
         assertEquals(1, diag!!.totalDiscovered)
         assertTrue(diag.elapsedMs >= 0)
@@ -309,7 +313,7 @@ class MusicScannerHelperTest {
 
         // 1. Test Root Slice (using /sdcard alias to verify pure-RAM alias normalization!)
         val sdcardAliasRoot = File("/sdcard/VirtualMusic")
-        val rootSlice = MusicScannerHelper.buildFolderBrowserSlice(
+        val rootSlice = FolderBrowserSliceBuilder.buildFolderBrowserSlice(
             rootDir = sdcardAliasRoot,
             currentDir = sdcardAliasRoot,
             scannedItems = items,
@@ -344,7 +348,7 @@ class MusicScannerHelperTest {
         assertEquals("/storage/emulated/0/VirtualMusic/Jazz/Miles.flac", jazzNode.coverTrackPath)
 
         // 2. Test Entering Subfolder "Rock"
-        val rockSlice = MusicScannerHelper.buildFolderBrowserSlice(
+        val rockSlice = FolderBrowserSliceBuilder.buildFolderBrowserSlice(
             rootDir = rootDir,
             currentDir = rockNode.directory,
             scannedItems = items
@@ -357,21 +361,21 @@ class MusicScannerHelperTest {
         assertEquals(2, rockSlice.allRecursivePlayableFiles.size)
 
         // 3. Test Decoupled Pure-RAM sortFolderNodes (TRACK_COUNT & DATE_MODIFIED ASC/DESC)
-        val byCountDesc = MusicScannerHelper.sortFolderNodes(
+        val byCountDesc = FolderBrowserSliceBuilder.sortFolderNodes(
             rootSlice.subfolders,
             com.yuka.musicplayer.model.FolderSortField.TRACK_COUNT,
             com.yuka.musicplayer.model.SortOrder.DESCENDING
         )
         assertEquals("Rock", byCountDesc.first().name) // 3 tracks
 
-        val byDateDesc = MusicScannerHelper.sortFolderNodes(
+        val byDateDesc = FolderBrowserSliceBuilder.sortFolderNodes(
             rootSlice.subfolders,
             com.yuka.musicplayer.model.FolderSortField.DATE_MODIFIED,
             com.yuka.musicplayer.model.SortOrder.DESCENDING
         )
         assertEquals(listOf("Jazz", "Rock", "Ambient"), byDateDesc.map { it.name }) // 2000, 900, 300
 
-        val byNameDesc = MusicScannerHelper.sortFolderNodes(
+        val byNameDesc = FolderBrowserSliceBuilder.sortFolderNodes(
             rootSlice.subfolders,
             com.yuka.musicplayer.model.FolderSortField.NAME,
             com.yuka.musicplayer.model.SortOrder.DESCENDING

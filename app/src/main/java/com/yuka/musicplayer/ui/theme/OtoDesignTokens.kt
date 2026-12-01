@@ -3,7 +3,6 @@ package com.yuka.musicplayer.ui.theme
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -13,44 +12,10 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.unit.dp
-
-/**
- * Oto Music-inspired Now Playing visual themes supported in tsrossa.
- */
-enum class NowPlayingStyle(
-    val key: String,
-    val label: String,
-    val subtitle: String
-) {
-    EDITORIAL_BLUR(
-        key = "EDITORIAL_BLUR",
-        label = "Oto Studio",
-        subtitle = "Full-bleed blurred art, side-by-side Hi-Res badge & frameless deck"
-    ),
-    MIST(
-        key = "MIST",
-        label = "Poweramp Pro",
-        subtitle = "Aurora mist, cover-edge Hi-Res pill, ring Play & dBFS console"
-    ),
-    MATERIAL_YOU(
-        key = "MATERIAL_YOU",
-        label = "Lark M3E",
-        subtitle = "Tonal M3 canvas, mid-screen utility ribbon & elevated split-deck"
-    );
-
-    companion object {
-        fun fromKey(raw: String?): NowPlayingStyle =
-            values().firstOrNull { it.key == raw } ?: EDITORIAL_BLUR
-    }
-}
-
-val LocalNowPlayingStyle = compositionLocalOf { NowPlayingStyle.EDITORIAL_BLUR }
 
 /**
  * Shape & dimension constants extracted from Oto Music 5.1.8 drawables and layouts.
@@ -59,7 +24,6 @@ object OtoRadii {
     val DragHandleWidth = 36.dp
     val DragHandleHeight = 4.dp
     val PlayerSheetTop = 18.dp
-    val HeroArtEditorial = 28.dp
     val CardGroup = 24.dp
     val SheetTop = 28.dp
     val QueueSheetTop = 32.dp
@@ -149,18 +113,20 @@ object OtoMotion {
     const val PlayerSheetCollapseMs = 280
     val PlayerSheetSpring = spring<Float>(dampingRatio = 0.92f, stiffness = 360f)
 
-    const val MistColorTransitionMs = 1200
-
     fun drilldownTransition(forward: Boolean): ContentTransform {
+        val slideEase = CubicBezierEasing(0.20f, 0.90f, 0.28f, 1.0f)
+        val enterMs = 280
+        val exitMs = 230
         val enterSlide = slideInHorizontally(
-            animationSpec = tween(durationMillis = DrilldownEnterMs, easing = EmphasizedDecelerate)
-        ) { width -> if (forward) (width * 0.22f).toInt() else -(width * 0.14f).toInt() }
+            animationSpec = tween(durationMillis = enterMs, easing = slideEase)
+        ) { width -> if (forward) (width * 0.24f).toInt() else -(width * 0.12f).toInt() }
         val exitSlide = slideOutHorizontally(
-            animationSpec = tween(durationMillis = DrilldownExitMs, easing = EmphasizedAccelerate)
-        ) { width -> if (forward) -(width * 0.12f).toInt() else (width * 0.22f).toInt() }
+            animationSpec = tween(durationMillis = exitMs, easing = slideEase)
+        ) { width -> if (forward) -(width * 0.12f).toInt() else (width * 0.24f).toInt() }
         return ContentTransform(
-            targetContentEnter = enterSlide + fadeIn(tween(DrilldownEnterMs, easing = EmphasizedDecelerate)),
-            initialContentExit = exitSlide + fadeOut(tween(DrilldownExitMs, easing = EmphasizedAccelerate)),
+            targetContentEnter = enterSlide + fadeIn(tween(durationMillis = enterMs, easing = slideEase)),
+            initialContentExit = exitSlide + fadeOut(tween(durationMillis = exitMs, easing = EmphasizedAccelerate)),
+            targetContentZIndex = if (forward) 1f else 0f,
             sizeTransform = null
         )
     }

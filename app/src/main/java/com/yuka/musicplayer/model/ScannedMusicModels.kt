@@ -33,15 +33,8 @@ data class ScannedMusicItem(
     val parentPath: String = file.parent ?: ""
 ) {
     companion object {
-        fun formatSizeShort(bytes: Long): String {
-            if (bytes <= 0L) return "0 B"
-            val mb = bytes / (1024.0 * 1024.0)
-            return if (mb >= 1.0) {
-                String.format(Locale.US, "%.1f MB", mb)
-            } else {
-                String.format(Locale.US, "%.0f KB", bytes / 1024.0)
-            }
-        }
+        fun formatSizeShort(bytes: Long): String =
+            com.yuka.musicplayer.util.AudioFormatters.formatFileSizeShort(bytes, mbDecimals = 1, kbDecimals = 0)
 
         fun createWithPrecomputedDisplay(
             file: File,
@@ -72,7 +65,9 @@ data class ScannedMusicItem(
             }
             val finalTitle = if (title.isNotBlank() && title != rawName) title else parsedTitle
             val finalArtist = artist.ifBlank { parsedArtist }
-            val cleanAlbum = album.trim()
+            val cleanAlbum = album.trim().takeUnless {
+                it.isEmpty() || it.equals("Unknown Album", ignoreCase = true)
+            }.orEmpty()
             val secondary = buildString {
                 if (finalArtist.isNotEmpty()) {
                     append(finalArtist)
@@ -80,9 +75,6 @@ data class ScannedMusicItem(
                 if (cleanAlbum.isNotEmpty()) {
                     if (isNotEmpty()) append(" • ")
                     append(cleanAlbum)
-                } else if (breadcrumb.isNotEmpty()) {
-                    if (isNotEmpty()) append(" • ")
-                    append(breadcrumb)
                 }
                 if (isEmpty()) {
                     append("Unknown Artist")

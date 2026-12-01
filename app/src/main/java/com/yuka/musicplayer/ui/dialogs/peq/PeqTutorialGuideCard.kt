@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.dialogs
+package com.yuka.musicplayer.ui.dialogs.peq
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,8 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuka.musicplayer.ui.components.GlyphClose
-import com.yuka.musicplayer.ui.components.GlyphQuestion
+import com.yuka.musicplayer.ui.components.glyphs.GlyphClose
+import com.yuka.musicplayer.ui.components.glyphs.GlyphQuestion
 import com.yuka.musicplayer.ui.theme.ModernSansFont
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3SurfaceContainerHigh

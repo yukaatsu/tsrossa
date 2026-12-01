@@ -21,7 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuka.musicplayer.ui.components.TactileBox
+import com.yuka.musicplayer.ui.components.glyphs.TactileBox
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
 import com.yuka.musicplayer.ui.theme.OtoRadii
@@ -34,7 +34,7 @@ import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import com.yuka.musicplayer.utils.AppLogger
+import com.yuka.musicplayer.core.logging.AppLogger
 import kotlinx.coroutines.launch
 
 @Composable
@@ -85,6 +85,7 @@ fun AppLogsSection(context: Context) {
                 TactileBox(
                     onClick = { selectedCategory = cat },
                     pressedScale = 0.94f,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (isSel) LocalAccentColor.current.copy(alpha = 0.16f) else m3SurfaceContainerLow())
@@ -93,7 +94,6 @@ fun AppLogsSection(context: Context) {
                             color = if (isSel) LocalAccentColor.current.copy(alpha = 0.50f) else m3SubtleFill(0.12f),
                             shape = RoundedCornerShape(16.dp)
                         )
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = cat,
@@ -137,10 +137,10 @@ fun AppLogsSection(context: Context) {
                         }
                     },
                     pressedScale = 0.94f,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .background(m3SurfaceContainerHigh())
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Text(
                         text = if (isLoadingLogcat || isRefreshing) "..." else "Refresh",
@@ -155,10 +155,10 @@ fun AppLogsSection(context: Context) {
                     TactileBox(
                         onClick = { AppLogger.clear() },
                         pressedScale = 0.94f,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0xFFFF5252).copy(alpha = 0.14f))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
                         Text(
                             text = "Clear",
@@ -182,10 +182,10 @@ fun AppLogsSection(context: Context) {
                         Toast.makeText(context, "Logs copied!", Toast.LENGTH_SHORT).show()
                     },
                     pressedScale = 0.94f,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .background(LocalAccentColor.current.copy(alpha = 0.15f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Text(
                         text = "Copy",

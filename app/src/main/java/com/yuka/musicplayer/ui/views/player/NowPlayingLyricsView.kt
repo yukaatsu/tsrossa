@@ -1,8 +1,8 @@
-package com.yuka.musicplayer.ui.views
+package com.yuka.musicplayer.ui.views.player
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,8 +21,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -30,21 +32,28 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuka.musicplayer.ui.components.GlyphLyrics
+import com.yuka.musicplayer.ui.components.glyphs.GlyphLyrics
 import com.yuka.musicplayer.ui.theme.ModernSansFont
 import com.yuka.musicplayer.ui.theme.OtoMonoFont
+import com.yuka.musicplayer.model.ParsedLyrics
 import com.yuka.musicplayer.util.LyricsHelper
-import com.yuka.musicplayer.util.ParsedLyrics
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlin.math.roundToInt
 
 /**
  * 60 FPS smooth playback position interpolator using withFrameNanos.
@@ -53,21 +62,22 @@ import kotlinx.coroutines.isActive
 @Composable
 internal fun rememberSmoothPlaybackPosition(
     externalPositionSec: Double,
-    isPlaying: Boolean
+    isPlaying: Boolean,
+    isSurfaceActive: Boolean = true
 ): Double {
     var smoothPosition by remember { mutableDoubleStateOf(externalPositionSec) }
     val latestExternalPos by rememberUpdatedState(externalPositionSec)
 
-    LaunchedEffect(externalPositionSec) {
-        if (!isPlaying || kotlin.math.abs(externalPositionSec - smoothPosition) > 0.35) {
+    LaunchedEffect(externalPositionSec, isSurfaceActive) {
+        if (!isPlaying || !isSurfaceActive || kotlin.math.abs(externalPositionSec - smoothPosition) > 0.35) {
             smoothPosition = externalPositionSec
         }
     }
 
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) return@LaunchedEffect
+    LaunchedEffect(isPlaying, isSurfaceActive) {
+        if (!isPlaying || !isSurfaceActive) return@LaunchedEffect
         var lastFrameNanos = withFrameNanos { it }
-        while (isActive && isPlaying) {
+        while (isActive && isPlaying && isSurfaceActive) {
             val frameNanos = withFrameNanos { it }
             val deltaSec = ((frameNanos - lastFrameNanos) / 1_000_000_000.0).coerceIn(0.0, 0.08)
             lastFrameNanos = frameNanos
@@ -80,7 +90,7 @@ internal fun rememberSmoothPlaybackPosition(
         }
     }
 
-    return if (isPlaying) smoothPosition else externalPositionSec
+    return if (isPlaying && isSurfaceActive) smoothPosition else externalPositionSec
 }
 
 /**
@@ -91,17 +101,70 @@ internal fun rememberSmoothPlaybackPosition(
 internal fun NowPlayingLyricsView(
     lyrics: ParsedLyrics?,
     isLoading: Boolean,
-    playbackPosition: Double,
+    playbackPosition: Double = 0.0,
+    positionProvider: () -> Double = { playbackPosition },
     isPlaying: Boolean,
+    isSurfaceActive: Boolean = true,
     dynamicColor: Color,
     onSeekTo: (Double) -> Unit,
+    onSheetVerticalDragDelta: ((Float) -> Unit)? = null,
+    onSheetVerticalDragEnd: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val smoothPosition = rememberSmoothPlaybackPosition(playbackPosition, isPlaying)
+    val isWordSyncedActive = lyrics != null && lyrics.isSynced && lyrics.isWordSynced
+    val smoothPosition = if (isWordSyncedActive) {
+        rememberSmoothPlaybackPosition(positionProvider(), isPlaying, isSurfaceActive)
+    } else {
+        positionProvider()
+    }
+    val currentDragDelta by rememberUpdatedState(onSheetVerticalDragDelta)
+    val currentDragEnd by rememberUpdatedState(onSheetVerticalDragEnd)
+    val sheetNestedScroll = remember {
+        object : NestedScrollConnection {
+            private var isDraggingSheet = false
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val deltaCb = currentDragDelta ?: return Offset.Zero
+                if (isDraggingSheet && source == NestedScrollSource.Drag) {
+                    deltaCb(available.y)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                val deltaCb = currentDragDelta ?: return Offset.Zero
+                if (source == NestedScrollSource.Drag && available.y > 0f && consumed.y == 0f) {
+                    isDraggingSheet = true
+                    deltaCb(available.y)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (isDraggingSheet) {
+                    isDraggingSheet = false
+                    currentDragEnd?.invoke(available.y)
+                    return available
+                }
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (isDraggingSheet) {
+                    isDraggingSheet = false
+                    currentDragEnd?.invoke(available.y)
+                }
+                return Velocity.Zero
+            }
+        }
+    }
 
     // Full-canvas feather vignette mask floating directly over ambient Now Playing backdrop
     Box(
         modifier = modifier
+            .nestedScroll(sheetNestedScroll)
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
@@ -154,26 +217,56 @@ internal fun NowPlayingLyricsView(
                         )
                     }
                 } else if (lyrics.isSynced) {
-                    val activeIndex = LyricsHelper.findActiveLineIndex(lyrics.lines, smoothPosition)
+                    val activeIndex by remember(lyrics, isWordSyncedActive) {
+                        derivedStateOf {
+                            val pos = if (isWordSyncedActive) smoothPosition else positionProvider()
+                            LyricsHelper.findActiveLineIndex(lyrics.lines, pos)
+                        }
+                    }
                     val listState = rememberLazyListState()
+                    val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
+                    var isUserBrowsing by remember { mutableStateOf(false) }
 
-                    LaunchedEffect(activeIndex) {
-                        if (activeIndex >= 0 && !listState.isScrollInProgress) {
-                            listState.animateScrollToItem(
-                                index = (activeIndex - 1).coerceAtLeast(0)
-                            )
+                    LaunchedEffect(isUserDragging) {
+                        if (isUserDragging) {
+                            isUserBrowsing = true
+                        } else if (isUserBrowsing) {
+                            delay(2200L)
+                            isUserBrowsing = false
                         }
                     }
 
-                    // Check for breathing dots conditions
-                    val showIntroDots = lyrics.lines.isNotEmpty() &&
-                            smoothPosition < lyrics.lines.first().timeSec - 0.5 &&
-                            lyrics.lines.first().timeSec >= 3.0
+                    // Breathing dots conditions
+                    val showIntroDots by remember(lyrics, isWordSyncedActive) {
+                        derivedStateOf {
+                            val pos = if (isWordSyncedActive) smoothPosition else positionProvider()
+                            lyrics.lines.isNotEmpty() &&
+                                pos < lyrics.lines.first().timeSec - 0.5 &&
+                                lyrics.lines.first().timeSec >= 3.0
+                        }
+                    }
 
-                    val showMidBreakDots = activeIndex >= 0 && activeIndex < lyrics.lines.size - 1 && run {
-                        val activeLine = lyrics.lines[activeIndex]
-                        val nextLine = lyrics.lines[activeIndex + 1]
-                        smoothPosition > activeLine.endTimeSec + 0.8 && (nextLine.timeSec - activeLine.endTimeSec >= 5.0)
+                    val showMidBreakDots by remember(lyrics, isWordSyncedActive) {
+                        derivedStateOf {
+                            val pos = if (isWordSyncedActive) smoothPosition else positionProvider()
+                            val idx = activeIndex
+                            idx >= 0 && idx < lyrics.lines.size - 1 && run {
+                                val activeLine = lyrics.lines[idx]
+                                val nextLine = lyrics.lines[idx + 1]
+                                pos > activeLine.endTimeSec + 0.8 && (nextLine.timeSec - activeLine.endTimeSec >= 5.0)
+                            }
+                        }
+                    }
+
+                    LaunchedEffect(activeIndex, showIntroDots, isUserDragging, isUserBrowsing) {
+                        if (activeIndex >= 0 && !isUserDragging && !isUserBrowsing) {
+                            val targetListIndex = activeIndex + (if (showIntroDots) 1 else 0)
+                            val centerOffsetPx = (listState.layoutInfo.viewportSize.height * 0.32f).roundToInt()
+                            listState.animateScrollToItem(
+                                index = targetListIndex,
+                                scrollOffset = -centerOffsetPx
+                            )
+                        }
                     }
 
                     LazyColumn(
@@ -184,16 +277,19 @@ internal fun NowPlayingLyricsView(
                         horizontalAlignment = Alignment.Start
                     ) {
                         if (showIntroDots) {
-                            item {
+                            item(key = "intro_breathing_dots") {
                                 InterludeBreathingDots(dynamicColor = dynamicColor)
                             }
                         }
 
-                        itemsIndexed(lyrics.lines) { index, line ->
+                        itemsIndexed(
+                            items = lyrics.lines,
+                            key = { idx, line -> "${idx}_${(line.timeSec * 1000.0).toLong()}" }
+                        ) { index, line ->
                             val isActive = index == activeIndex
                             val distance = kotlin.math.abs(index - activeIndex)
 
-                            val targetAlpha = if (listState.isScrollInProgress) {
+                            val targetAlpha = if (isUserDragging || isUserBrowsing) {
                                 0.84f
                             } else {
                                 when {
@@ -204,48 +300,41 @@ internal fun NowPlayingLyricsView(
                                 }
                             }
 
-                            val targetScale = if (isActive) 1.0f else 0.94f
-
                             val animAlpha by animateFloatAsState(
                                 targetValue = targetAlpha,
                                 animationSpec = tween(durationMillis = 280),
                                 label = "lyricAlpha"
                             )
-                            val animScale by animateFloatAsState(
-                                targetValue = targetScale,
-                                animationSpec = spring(dampingRatio = 0.75f, stiffness = 400f),
-                                label = "lyricScale"
-                            )
 
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .graphicsLayer {
-                                        scaleX = animScale
-                                        scaleY = animScale
-                                        alpha = animAlpha
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .graphicsLayer {
+                                            alpha = animAlpha
+                                        }
+                                ) {
+                                    if (line.words.isNotEmpty()) {
+                                        WordSyncedLyricLine(
+                                            line = line,
+                                            smoothPosition = if (isActive) smoothPosition else if (index < activeIndex) Double.MAX_VALUE else 0.0,
+                                            isActive = isActive,
+                                            dynamicColor = dynamicColor,
+                                            onClick = { onSeekTo(line.timeSec) }
+                                        )
+                                    } else {
+                                        StandardLyricLine(
+                                            line = line,
+                                            isActive = isActive,
+                                            dynamicColor = dynamicColor,
+                                            onClick = { onSeekTo(line.timeSec) }
+                                        )
                                     }
-                            ) {
-                                if (line.words.isNotEmpty()) {
-                                    WordSyncedLyricLine(
-                                        line = line,
-                                        smoothPosition = if (isActive) smoothPosition else if (index < activeIndex) Double.MAX_VALUE else 0.0,
-                                        isActive = isActive,
-                                        dynamicColor = dynamicColor,
-                                        onClick = { onSeekTo(line.timeSec) }
-                                    )
-                                } else {
-                                    StandardLyricLine(
-                                        line = line,
-                                        isActive = isActive,
-                                        dynamicColor = dynamicColor,
-                                        onClick = { onSeekTo(line.timeSec) }
-                                    )
                                 }
-                            }
 
-                            if (showMidBreakDots && index == activeIndex) {
-                                InterludeBreathingDots(dynamicColor = dynamicColor)
+                                if (showMidBreakDots && index == activeIndex) {
+                                    InterludeBreathingDots(dynamicColor = dynamicColor)
+                                }
                             }
                         }
                     }

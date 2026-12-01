@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.components
+package com.yuka.musicplayer.ui.components.glyphs
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
@@ -156,6 +156,7 @@ internal val tsrossaIcon1024Layers = arrayOf(
 fun GlyphTsrossaLogoSilhouette(
     color: Color = m3OnSurface(),
     crimsonColor: Color = Color(0xFFFF2E55),
+    monochrome: Boolean = false,
     modifier: Modifier = Modifier.size(22.dp)
 ) {
     val parsedLayers = remember {
@@ -177,7 +178,7 @@ fun GlyphTsrossaLogoSilhouette(
             scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
         }) {
             for ((basePath, isCrimson) in parsedLayers) {
-                val fillCol = if (isCrimson) crimsonColor else color
+                val fillCol = if (isCrimson && !monochrome) crimsonColor else color
                 drawPath(path = basePath, color = fillCol, style = Fill)
             }
         }

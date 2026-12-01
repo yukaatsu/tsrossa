@@ -1,8 +1,10 @@
-package com.yuka.musicplayer.ui.components
+package com.yuka.musicplayer.ui.components.glyphs
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -73,12 +75,13 @@ fun GlyphSearch(color: Color, modifier: Modifier = Modifier.size(20.dp)) {
 
 @Composable
 fun GlyphMoreVert(color: Color, modifier: Modifier = Modifier.size(20.dp)) {
-    MaterialRoundedIconCanvas(
-        svgPathData = "M12 20q-.825 0-1.412-.587T10 18t.588-1.412T12 16t1.413.588T14 18t-.587 1.413T12 20m0-6q-.825 0-1.412-.587T10 12t.588-1.412T12 10t1.413.588T14 12t-.587 1.413T12 14m0-6q-.825 0-1.412-.587T10 6t.588-1.412T12 4t1.413.588T14 6t-.587 1.413T12 8",
-        color = color,
-        contentDescription = "Options",
-        modifier = modifier
-    )
+    Canvas(modifier = modifier) {
+        val cx = size.width * 0.5f
+        val r = (size.minDimension * 0.085f).coerceAtLeast(1f)
+        drawCircle(color = color, radius = r, center = Offset(cx, size.height * 0.25f))
+        drawCircle(color = color, radius = r, center = Offset(cx, size.height * 0.50f))
+        drawCircle(color = color, radius = r, center = Offset(cx, size.height * 0.75f))
+    }
 }
 
 @Composable
@@ -202,39 +205,6 @@ fun GlyphInfo(color: Color, modifier: Modifier = Modifier.size(20.dp), filled: B
 }
 
 @Composable
-fun GlyphGitHub(color: Color, modifier: Modifier = Modifier.size(18.dp)) {
-    MaterialRoundedIconCanvas(
-        svgPathData = "M208.31,75.68A59.78,59.78,0,0,0,202.93,28,8,8,0,0,0,196,24a59.75,59.75,0,0,0-48,24H124A59.75,59.75,0,0,0,76,24a8,8,0,0,0-6.93,4,59.78,59.78,0,0,0-5.38,47.68A58.14,58.14,0,0,0,56,104v8a56.06,56.06,0,0,0,48.44,55.47A39.8,39.8,0,0,0,96,192v8H72a24,24,0,0,1-24-24A40,40,0,0,0,8,136a8,8,0,0,0,0,16,24,24,0,0,1,24,24,40,40,0,0,0,40,40H96v16a8,8,0,0,0,16,0V192a24,24,0,0,1,48,0v40a8,8,0,0,0,16,0V192a39.8,39.8,0,0,0-8.44-24.53A56.06,56.06,0,0,0,216,112v-8A58.14,58.14,0,0,0,208.31,75.68ZM200,112a40,40,0,0,1-40,40H112a40,40,0,0,1-40-40v-8a41.74,41.74,0,0,1,6.9-22.48A8,8,0,0,0,80,73.83a43.81,43.81,0,0,1,.79-33.58,43.88,43.88,0,0,1,32.32,20.06A8,8,0,0,0,119.82,64h32.35a8,8,0,0,0,6.74-3.69,43.87,43.87,0,0,1,32.32-20.06A43.81,43.81,0,0,1,192,73.83a8.09,8.09,0,0,0,1,7.65A41.72,41.72,0,0,1,200,104Z",
-        color = color,
-        contentDescription = "GitHub",
-        modifier = modifier,
-        viewportSize = 256f
-    )
-}
-
-@Composable
-fun GlyphDiscord(color: Color, modifier: Modifier = Modifier.size(18.dp)) {
-    MaterialRoundedIconCanvas(
-        svgPathData = "M247.51,174.93,216.83,55.59A16.08,16.08,0,0,0,201.7,43.82l-36.5-5.22a8.1,8.1,0,0,0-9,6.22l-4.29,17.18a118.69,118.69,0,0,0-47.82,0L99.8,44.82a8.1,8.1,0,0,0-9-6.22L54.3,43.82A16.08,16.08,0,0,0,39.17,55.59L8.49,174.93a15.94,15.94,0,0,0,9.56,18.71l67.3,26.92a8,8,0,0,0,10.17-4.51l8.63-21.58a116.51,116.51,0,0,0,47.7,0l8.63,21.58a8,8,0,0,0,10.17,4.51l67.3-26.92A15.94,15.94,0,0,0,247.51,174.93ZM92,160a16,16,0,1,1,16-16A16,16,0,0,1,92,160Zm72,0a16,16,0,1,1,16-16A16,16,0,0,1,164,160Z",
-        color = color,
-        contentDescription = "Discord Server",
-        modifier = modifier,
-        viewportSize = 256f
-    )
-}
-
-@Composable
-fun GlyphBagiBagi(color: Color, modifier: Modifier = Modifier.size(18.dp)) {
-    MaterialRoundedIconCanvas(
-        svgPathData = "M240,104a32.06,32.06,0,0,0-31,24H176a32,32,0,0,0-29.88-20.47L117,97.81A32,32,0,0,0,96,90.15H48a16,16,0,0,0-16,16v64a16,16,0,0,0,16,16H188.69a31.82,31.82,0,0,0,22.62-9.37l32-32A16,16,0,0,0,240,104ZM199.31,165.31a15.89,15.89,0,0,1-11.31,4.69H48v-64H96a16,16,0,0,1,10.49,3.91l29.11,9.7a16,16,0,0,1,10.94,15.18H112a8,8,0,0,0,0,16h56a8,8,0,0,0,8-8,16,16,0,0,1,32,0,8,8,0,0,0,8,8h1.37ZM125.13,86.17a8,8,0,0,0,5.74,0C136.4,84,184,64.42,184,36a28,28,0,0,0-52-14.34A28,28,0,0,0,80,36C80,64.42,127.6,84,125.13,86.17ZM108,24a12,12,0,0,1,12,12,8,8,0,0,0,16,0,12,12,0,0,1,24,0c0,14.12-21.57,28.72-32,34.43C117.57,64.72,96,50.12,96,36A12,12,0,0,1,108,24Z",
-        color = color,
-        contentDescription = "Bagi-Bagi Donation",
-        modifier = modifier,
-        viewportSize = 256f
-    )
-}
-
-@Composable
 fun GlyphQuestion(color: Color, modifier: Modifier = Modifier.size(18.dp), filled: Boolean = false) {
     val path = if (filled) {
         "M12.838 17.638q.362-.363.362-.888t-.362-.888t-.888-.362t-.887.363t-.363.887t.363.888t.887.362t.888-.363M12 22q-2.075 0-3.9-.788t-3.175-2.137T2.788 15.9T2 12t.788-3.9t2.137-3.175T8.1 2.788T12 2t3.9.788t3.175 2.137T21.213 8.1T22 12t-.788 3.9t-2.137 3.175t-3.175 2.138T12 22m.1-14.3q.625 0 1.088.4t.462 1q0 .55-.337.975t-.763.8q-.575.5-1.012 1.1t-.438 1.35q0 .35.263.588t.612.237q.375 0 .638-.25t.337-.625q.1-.525.45-.937t.75-.788q.575-.55.988-1.2t.412-1.45q0-1.275-1.037-2.087T12.1 6q-.95 0-1.812.4T8.975 7.625q-.175.3-.112.638t.337.512q.35.2.725.125t.625-.425q.275-.375.688-.575t.862-.2"
@@ -300,16 +270,6 @@ fun GlyphList(color: Color, modifier: Modifier = Modifier.size(18.dp), filled: B
         svgPathData = path,
         color = color,
         contentDescription = "List View",
-        modifier = modifier
-    )
-}
-
-@Composable
-fun GlyphHistory(color: Color, modifier: Modifier = Modifier.size(20.dp)) {
-    MaterialRoundedIconCanvas(
-        svgPathData = "M12 21q-3.15 0-5.575-1.912T3.275 14.2q-.1-.375.15-.687t.675-.363q.4-.05.725.15t.45.6q.6 2.25 2.475 3.675T12 19q2.925 0 4.963-2.037T19 12t-2.037-4.962T12 5q-1.725 0-3.225.8T6.25 8H8q.425 0 .713.288T9 9t-.288.713T8 10H4q-.425 0-.712-.288T3 9V5q0-.425.288-.712T4 4t.713.288T5 5v1.35q1.275-1.6 3.113-2.475T12 3q1.875 0 3.513.713t2.85 1.924t1.925 2.85T21 12t-.712 3.513t-1.925 2.85t-2.85 1.925T12 21m1-9.4l2.5 2.5q.275.275.275.7t-.275.7t-.7.275t-.7-.275l-2.8-2.8q-.15-.15-.225-.337T11 11.975V8q0-.425.288-.712T12 7t.713.288T13 8z",
-        color = color,
-        contentDescription = "Recently Played",
         modifier = modifier
     )
 }

@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.components
+package com.yuka.musicplayer.ui.components.nav
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -97,5 +97,15 @@ class MiniPlayerGestureTest {
         assertEquals(0.5f, computeMiniPlayerExpandAlpha(0.04f), 1e-4f)
         assertEquals(0f, computeMiniPlayerExpandAlpha(0.08f), 1e-4f)
         assertEquals(0f, computeMiniPlayerExpandAlpha(0.5f), 1e-4f)
+    }
+
+    @Test
+    fun lockMiniPlayerVerticalSubMode_locksDownwardSwipeEvenOnUpwardTremor() {
+        assertEquals(1, lockMiniPlayerVerticalSubMode(currentSubMode = 0, totalDy = -25f))
+        assertEquals(-1, lockMiniPlayerVerticalSubMode(currentSubMode = 0, totalDy = 25f))
+        // Once locked downward (-1), a negative tremor must NEVER flip to pull-up (1)
+        assertEquals(-1, lockMiniPlayerVerticalSubMode(currentSubMode = -1, totalDy = -12f))
+        // Once locked upward (1), a positive reversal keeps pull-up (1)
+        assertEquals(1, lockMiniPlayerVerticalSubMode(currentSubMode = 1, totalDy = 12f))
     }
 }

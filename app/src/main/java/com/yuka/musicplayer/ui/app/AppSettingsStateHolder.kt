@@ -13,13 +13,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import com.yuka.musicplayer.audio.AudioEngine
 import com.yuka.musicplayer.audio.AudioPlayerManager
-import com.yuka.musicplayer.audio.PeqConfiguration
-import com.yuka.musicplayer.audio.PeqPreferencesHelper
-import com.yuka.musicplayer.audio.UserPeqPreset
+import com.yuka.musicplayer.audio.peq.PeqConfiguration
+import com.yuka.musicplayer.audio.peq.PeqPreferencesHelper
+import com.yuka.musicplayer.audio.peq.UserPeqPreset
 import com.yuka.musicplayer.audio.compressor.CompressorConfig
 import com.yuka.musicplayer.audio.compressor.CompressorPreferencesHelper
 import com.yuka.musicplayer.audio.compressor.SavedCustomCompressorProfile
-import com.yuka.musicplayer.ui.theme.NowPlayingStyle
+import com.yuka.musicplayer.model.ViewState
+import com.yuka.musicplayer.ui.navigation.DEFAULT_NAV_BAR_TABS
+import com.yuka.musicplayer.ui.navigation.normalizeNavBarTabs
+import com.yuka.musicplayer.ui.navigation.parseNavBarTabsCsv
+import com.yuka.musicplayer.ui.navigation.serializeNavBarTabsCsv
 
 @Stable
 class AppSettingsStateHolder(
@@ -27,6 +31,7 @@ class AppSettingsStateHolder(
     initialFontScale: Float,
     initialHapticEnabled: Boolean,
     initialKeepAwake: Boolean,
+    initialKeepAwakeOnLyrics: Boolean,
     initialDefaultScreen: String,
     initialBgMode: String,
     initialThemeMode: String,
@@ -38,15 +43,19 @@ class AppSettingsStateHolder(
     initialCompressorConfig: CompressorConfig,
     initialSavedCustomCompressorProfile: SavedCustomCompressorProfile?,
     initialModalBlurEnabled: Boolean,
-    initialNowPlayingStyleStr: String,
-    initialMiniPlayerSkipButtons: Boolean,
     initialLastDynamicAccentColor: Color?,
-    initialLastBackdropTrackPath: String
+    initialLastDynamicSecondaryColor: Color? = initialLastDynamicAccentColor,
+    initialLastDynamicTertiaryColor: Color? = initialLastDynamicSecondaryColor,
+    initialLastDynamicColorCount: Int = 1,
+    initialLastBackdropTrackPath: String,
+    initialNavBarTabs: List<ViewState> = DEFAULT_NAV_BAR_TABS
 ) {
     var fontScale by mutableFloatStateOf(initialFontScale)
     var hapticEnabled by mutableStateOf(initialHapticEnabled)
     var keepAwake by mutableStateOf(initialKeepAwake)
+    var keepAwakeOnLyrics by mutableStateOf(initialKeepAwakeOnLyrics)
     var defaultScreenStr by mutableStateOf(initialDefaultScreen)
+    var navBarTabs by mutableStateOf(normalizeNavBarTabs(initialNavBarTabs))
     var bgMode by mutableStateOf(initialBgMode)
     var themeMode by mutableStateOf(initialThemeMode)
     var accentMode by mutableStateOf(initialAccentMode)
@@ -57,17 +66,19 @@ class AppSettingsStateHolder(
     var compressorConfig by mutableStateOf(initialCompressorConfig)
     var savedCustomCompressorProfile by mutableStateOf(initialSavedCustomCompressorProfile)
     var modalBlurEnabled by mutableStateOf(initialModalBlurEnabled)
-    var nowPlayingStyleStr by mutableStateOf(initialNowPlayingStyleStr)
-    var miniPlayerSkipButtons by mutableStateOf(initialMiniPlayerSkipButtons)
     var lastDynamicAccentColor by mutableStateOf(initialLastDynamicAccentColor)
+    var lastDynamicSecondaryColor by mutableStateOf(initialLastDynamicSecondaryColor)
+    var lastDynamicTertiaryColor by mutableStateOf(initialLastDynamicTertiaryColor)
+    var lastDynamicColorCount by mutableIntStateOf(initialLastDynamicColorCount)
     var lastBackdropTrackPath by mutableStateOf(initialLastBackdropTrackPath)
 
     val isDarkThemeActive: Boolean
         get() = themeMode != "LIGHT"
 
     fun updateBgMode(value: String) {
-        bgMode = value
-        sharedPref.edit().putString("bg_mode", value).apply()
+        val normalized = normalizeBgMode(value)
+        bgMode = normalized
+        sharedPref.edit().putString("bg_mode", normalized).apply()
     }
 
     fun updateFontScale(value: Float) {
@@ -85,9 +96,26 @@ class AppSettingsStateHolder(
         sharedPref.edit().putBoolean("keep_awake", value).apply()
     }
 
+    fun updateKeepAwakeOnLyrics(value: Boolean) {
+        keepAwakeOnLyrics = value
+        sharedPref.edit().putBoolean("keep_awake_on_lyrics", value).apply()
+    }
+
     fun updateDefaultScreen(value: String) {
-        defaultScreenStr = value
-        sharedPref.edit().putString("default_screen", value).apply()
+        val candidate = runCatching { ViewState.valueOf(value) }.getOrNull()
+        val resolved = if (candidate != null && candidate in navBarTabs) candidate.name else ViewState.HOME.name
+        defaultScreenStr = resolved
+        sharedPref.edit().putString("default_screen", resolved).apply()
+    }
+
+    fun updateNavBarTabs(tabs: List<ViewState>) {
+        val normalized = normalizeNavBarTabs(tabs)
+        navBarTabs = normalized
+        sharedPref.edit().putString("nav_bar_tabs", serializeNavBarTabsCsv(normalized)).apply()
+        val currentDefault = runCatching { ViewState.valueOf(defaultScreenStr) }.getOrNull()
+        if (currentDefault == null || currentDefault !in normalized) {
+            updateDefaultScreen(ViewState.HOME.name)
+        }
     }
 
     fun updateAccentMode(value: String) {
@@ -116,24 +144,33 @@ class AppSettingsStateHolder(
         sharedPref.edit().putBoolean("modal_blur_enabled", enabled).apply()
     }
 
-    fun updateNowPlayingStyle(styleKey: String) {
-        nowPlayingStyleStr = styleKey
-        sharedPref.edit().putString("now_playing_style", styleKey).apply()
-    }
-
-    fun updateMiniPlayerSkipButtons(enabled: Boolean) {
-        miniPlayerSkipButtons = enabled
-        sharedPref.edit().putBoolean("mini_player_skip_buttons", enabled).apply()
-    }
-
-    fun persistLastDynamicVisuals(trackPath: String?, accentArgb: Int) {
+    fun persistLastDynamicVisuals(
+        trackPath: String?,
+        accentArgb: Int,
+        secondaryArgb: Int = accentArgb,
+        tertiaryArgb: Int = secondaryArgb,
+        colorCount: Int = 1
+    ) {
         val editor = sharedPref.edit()
         var dirty = false
         if (accentArgb != 0) {
             val nextColor = Color(accentArgb)
-            if (lastDynamicAccentColor != nextColor) {
+            val nextSecondary = Color(if (secondaryArgb != 0) secondaryArgb else accentArgb)
+            val nextTertiary = Color(if (tertiaryArgb != 0) tertiaryArgb else secondaryArgb.takeIf { it != 0 } ?: accentArgb)
+            val clampedCount = colorCount.coerceIn(1, 3)
+            if (lastDynamicAccentColor != nextColor ||
+                lastDynamicSecondaryColor != nextSecondary ||
+                lastDynamicTertiaryColor != nextTertiary ||
+                lastDynamicColorCount != clampedCount
+            ) {
                 lastDynamicAccentColor = nextColor
+                lastDynamicSecondaryColor = nextSecondary
+                lastDynamicTertiaryColor = nextTertiary
+                lastDynamicColorCount = clampedCount
                 editor.putInt("last_dynamic_accent_argb", accentArgb)
+                editor.putInt("last_dynamic_secondary_argb", if (secondaryArgb != 0) secondaryArgb else accentArgb)
+                editor.putInt("last_dynamic_tertiary_argb", if (tertiaryArgb != 0) tertiaryArgb else accentArgb)
+                editor.putInt("last_dynamic_color_count", clampedCount)
                 dirty = true
             }
         }
@@ -146,26 +183,46 @@ class AppSettingsStateHolder(
     }
 }
 
+internal fun normalizeBgMode(raw: String?): String = when (raw) {
+    "ARTWORK", "BLUR" -> "ARTWORK"
+    else -> "SIGNATURE"
+}
+
 @Composable
 fun rememberAppSettingsState(
     sharedPref: SharedPreferences,
     audioEngine: AudioEngine
 ): AppSettingsStateHolder {
     val state = remember(sharedPref) {
-        val savedDefault = sharedPref.getString("default_screen", "LIBRARY") ?: "LIBRARY"
-        val normalizedDefault = if (savedDefault == "TRACK") "LIBRARY" else savedDefault
-        if (savedDefault == "TRACK") {
-            sharedPref.edit().putString("default_screen", "LIBRARY").apply()
+        val savedNavBarCsv = sharedPref.getString("nav_bar_tabs", null)
+        val normalizedNavBarTabs = parseNavBarTabsCsv(savedNavBarCsv)
+        val savedDefault = sharedPref.getString("default_screen", "HOME") ?: "HOME"
+        val parsedDefault = runCatching { ViewState.valueOf(savedDefault) }.getOrNull()
+        val normalizedDefault = if (parsedDefault != null && parsedDefault in normalizedNavBarTabs) {
+            parsedDefault.name
+        } else {
+            ViewState.HOME.name
         }
-        val savedBg = sharedPref.getString("bg_mode", "BLACK") ?: "BLACK"
+        if (savedDefault != normalizedDefault) {
+            sharedPref.edit().putString("default_screen", normalizedDefault).apply()
+        }
+        val savedBg = sharedPref.getString("bg_mode", "SIGNATURE")
+        val normalizedBg = normalizeBgMode(savedBg)
+        if (savedBg != normalizedBg) {
+            sharedPref.edit().putString("bg_mode", normalizedBg).apply()
+        }
         val savedAccentArgb = sharedPref.getInt("last_dynamic_accent_argb", 0)
+        val savedSecondaryArgb = sharedPref.getInt("last_dynamic_secondary_argb", 0)
+        val savedTertiaryArgb = sharedPref.getInt("last_dynamic_tertiary_argb", 0)
+        val savedColorCount = sharedPref.getInt("last_dynamic_color_count", 1).coerceIn(1, 3)
         AppSettingsStateHolder(
             sharedPref = sharedPref,
             initialFontScale = sharedPref.getFloat("font_scale", 1.0f),
             initialHapticEnabled = sharedPref.getBoolean("haptic_enabled", true),
             initialKeepAwake = sharedPref.getBoolean("keep_awake", false),
+            initialKeepAwakeOnLyrics = sharedPref.getBoolean("keep_awake_on_lyrics", true),
             initialDefaultScreen = normalizedDefault,
-            initialBgMode = if (savedBg == "BLUR") "ARTWORK" else savedBg,
+            initialBgMode = normalizedBg,
             initialThemeMode = sharedPref.getString("theme_mode", "DARK") ?: "DARK",
             initialAccentMode = sharedPref.getString("accent_mode", "DYNAMIC") ?: "DYNAMIC",
             initialAccentFixedColorStr = sharedPref.getString("accent_fixed_color", "#00FF00") ?: "#00FF00",
@@ -176,11 +233,12 @@ fun rememberAppSettingsState(
             initialSavedCustomCompressorProfile = AudioPlayerManager.cachedCustomCompressorProfile
                 ?: CompressorPreferencesHelper.loadSavedCustomProfile(sharedPref),
             initialModalBlurEnabled = sharedPref.getBoolean("modal_blur_enabled", false),
-            initialNowPlayingStyleStr = sharedPref.getString("now_playing_style", NowPlayingStyle.EDITORIAL_BLUR.key)
-                ?: NowPlayingStyle.EDITORIAL_BLUR.key,
-            initialMiniPlayerSkipButtons = sharedPref.getBoolean("mini_player_skip_buttons", true),
             initialLastDynamicAccentColor = if (savedAccentArgb != 0) Color(savedAccentArgb) else null,
-            initialLastBackdropTrackPath = sharedPref.getString("last_backdrop_track_path", "") ?: ""
+            initialLastDynamicSecondaryColor = if (savedSecondaryArgb != 0) Color(savedSecondaryArgb) else null,
+            initialLastDynamicTertiaryColor = if (savedTertiaryArgb != 0) Color(savedTertiaryArgb) else null,
+            initialLastDynamicColorCount = savedColorCount,
+            initialLastBackdropTrackPath = sharedPref.getString("last_backdrop_track_path", "") ?: "",
+            initialNavBarTabs = normalizedNavBarTabs
         )
     }
 

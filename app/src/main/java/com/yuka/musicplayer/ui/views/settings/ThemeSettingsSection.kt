@@ -1,15 +1,11 @@
 package com.yuka.musicplayer.ui.views.settings
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -17,16 +13,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuka.musicplayer.ui.components.TactileBox
+import com.yuka.musicplayer.ui.components.glyphs.TactileBox
 import com.yuka.musicplayer.ui.theme.ModernSansFont
-import com.yuka.musicplayer.ui.theme.NowPlayingStyle
 import com.yuka.musicplayer.ui.theme.OtoCuratedPalettes
 import com.yuka.musicplayer.ui.theme.OtoMotion
 import com.yuka.musicplayer.ui.theme.m3OnSurface
@@ -43,11 +37,7 @@ fun ThemeSettingsSection(
     themeMode: String = "DARK",
     onThemeModeChange: (String) -> Unit = {},
     modalBlurEnabled: Boolean = true,
-    onModalBlurEnabledChange: (Boolean) -> Unit = {},
-    nowPlayingStyle: String = NowPlayingStyle.EDITORIAL_BLUR.key,
-    onNowPlayingStyleChange: (String) -> Unit = {},
-    miniPlayerSkipButtons: Boolean = true,
-    onMiniPlayerSkipButtonsChange: (Boolean) -> Unit = {}
+    onModalBlurEnabledChange: (Boolean) -> Unit = {}
 ) {
     SettingsCard(title = "Theme & Display") {
         Text(
@@ -81,61 +71,15 @@ fun ThemeSettingsSection(
         Spacer(modifier = Modifier.height(8.dp))
 
         val bgModes = listOf(
-            "BLACK" to "OLED",
             "SIGNATURE" to "Tonal M3",
             "ARTWORK" to "Album Artwork"
         )
-        val currentBgKey = if (bgMode == "BLUR" || bgMode == "ARTWORK") "ARTWORK" else bgMode
+        val currentBgKey = if (bgMode == "ARTWORK") "ARTWORK" else "SIGNATURE"
         SettingsSegmentedControl(
             items = bgModes,
             selectedItem = currentBgKey,
             onItemSelected = onBgModeChange
         )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text(
-            text = "Now Playing theme",
-            color = m3OnSurface().copy(alpha = 0.70f),
-            fontFamily = ModernSansFont,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-
-        val nowPlayingThemes = listOf(
-            NowPlayingStyle.EDITORIAL_BLUR.key to "Oto Studio",
-            NowPlayingStyle.MIST.key to "Poweramp Pro",
-            NowPlayingStyle.MATERIAL_YOU.key to "Lark M3E"
-        )
-        SettingsSegmentedControl(
-            items = nowPlayingThemes,
-            selectedItem = NowPlayingStyle.fromKey(nowPlayingStyle).key,
-            onItemSelected = onNowPlayingStyleChange
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        val themeHint = when (NowPlayingStyle.fromKey(nowPlayingStyle)) {
-            NowPlayingStyle.EDITORIAL_BLUR -> "Full-bleed blurred artwork, side-by-side Hi-Res badge & frameless studio deck."
-            NowPlayingStyle.MIST -> "Aurora mist, cover-edge Hi-Res badge, Poweramp ring Play & dBFS console."
-            NowPlayingStyle.MATERIAL_YOU -> "Solid M3 tonal canvas, mid-screen utility ribbon & elevated expressive split-deck."
-        }
-        AnimatedContent(
-            targetState = themeHint,
-            transitionSpec = {
-                fadeIn(tween(OtoMotion.TextCrossfadeMs, easing = OtoMotion.StandardEmphasized))
-                    .togetherWith(fadeOut(tween(110)))
-                    .using(null)
-            },
-            label = "themeHintCrossfade"
-        ) { hint ->
-            Text(
-                text = hint,
-                color = m3OnSurface().copy(alpha = 0.60f),
-                fontFamily = ModernSansFont,
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp
-            )
-        }
 
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -212,15 +156,6 @@ fun ThemeSettingsSection(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
-
-        SettingsToggleRow(
-            title = "Mini Player Skip Buttons",
-            subtitle = "Show previous and next controls on the mini player",
-            isChecked = miniPlayerSkipButtons,
-            onCheckedChange = onMiniPlayerSkipButtonsChange
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
 
         SettingsToggleRow(
             title = "Modal Backdrop Blur",

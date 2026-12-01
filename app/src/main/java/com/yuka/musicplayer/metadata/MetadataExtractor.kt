@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.palette.graphics.Palette
 import com.yuka.musicplayer.model.TrackInfo
 import com.yuka.musicplayer.util.WallpaperBlurHelper
@@ -21,9 +22,21 @@ fun extractMetadata(file: File): TrackInfo {
     var durationSec = 0.0
     var bitmap: Bitmap? = null
     var dominantColor = Color(0xFF00FF00) // Default Terminal Green
-    val cachedColor = com.yuka.musicplayer.util.AlbumArtThumbnailCache.getCachedDominantColor(file.absolutePath, file.lastModified())
-    if (cachedColor != null) {
+    var secondaryColor = dominantColor
+    var tertiaryColor = dominantColor
+    var accentColorCount = 1
+    val cachedTriad = com.yuka.musicplayer.util.AlbumArtThumbnailCache.getCachedAccentTriad(file.absolutePath, file.lastModified())
+    val cachedColor = cachedTriad?.primary
+        ?: com.yuka.musicplayer.util.AlbumArtThumbnailCache.getCachedDominantColor(file.absolutePath, file.lastModified())
+    if (cachedTriad != null) {
+        dominantColor = cachedTriad.primary
+        secondaryColor = cachedTriad.secondary
+        tertiaryColor = cachedTriad.tertiary
+        accentColorCount = cachedTriad.distinctCount
+    } else if (cachedColor != null) {
         dominantColor = cachedColor
+        secondaryColor = cachedColor
+        tertiaryColor = cachedColor
     }
 
     try {
@@ -57,8 +70,11 @@ fun extractMetadata(file: File): TrackInfo {
             }
 
             if (bitmap != null) {
-                if (cachedColor != null) {
-                    dominantColor = cachedColor
+                if (cachedTriad != null) {
+                    dominantColor = cachedTriad.primary
+                    secondaryColor = cachedTriad.secondary
+                    tertiaryColor = cachedTriad.tertiary
+                    accentColorCount = cachedTriad.distinctCount
                 } else {
                     try {
                         val paletteBitmap = if (bitmap.width > 112 || bitmap.height > 112) {
@@ -71,15 +87,19 @@ fun extractMetadata(file: File): TrackInfo {
                             .clearFilters()
                             .generate()
                         val swatches = palette.swatches.map {
-                            com.yuka.musicplayer.util.ColorContrastHelper.SwatchData(it.rgb, it.population)
+                            com.yuka.musicplayer.util.ArtworkSwatchSelector.SwatchData(it.rgb, it.population)
                         }
 
                         if (swatches.isNotEmpty()) {
-                            dominantColor = com.yuka.musicplayer.util.ColorContrastHelper.selectDominantSwatchColor(swatches)
-                            com.yuka.musicplayer.util.AlbumArtThumbnailCache.putCachedDominantColor(
+                            val triad = com.yuka.musicplayer.util.ArtworkSwatchSelector.selectAccentTriad(swatches)
+                            dominantColor = triad.primary
+                            secondaryColor = triad.secondary
+                            tertiaryColor = triad.tertiary
+                            accentColorCount = triad.distinctCount
+                            com.yuka.musicplayer.util.AlbumArtThumbnailCache.putCachedAccentTriad(
                                 file.absolutePath,
                                 file.lastModified(),
-                                dominantColor
+                                triad
                             )
                         }
                         if (paletteBitmap != bitmap) {
@@ -102,7 +122,10 @@ fun extractMetadata(file: File): TrackInfo {
     if (bitmap != null) {
         com.yuka.musicplayer.util.AlbumArtThumbnailCache.putHeroCover(file.absolutePath, bitmap)
     }
-    val blurredCoverArt = if (bitmap != null) {
+    val existingBackdrop = com.yuka.musicplayer.util.AlbumArtThumbnailCache.getBlurredBackdropImageBitmap(file.absolutePath)
+    val blurredCoverArt = if (existingBackdrop != null) {
+        existingBackdrop.asAndroidBitmap()
+    } else if (bitmap != null) {
         WallpaperBlurHelper.createBlurredArtworkBackdrop(bitmap).also { blurred ->
             com.yuka.musicplayer.util.AlbumArtThumbnailCache.putBlurredBackdrop(file.absolutePath, blurred)
         }
@@ -125,13 +148,17 @@ fun extractMetadata(file: File): TrackInfo {
         dominantColor = dominantColor,
         isMqa = isMqa,
         blurredCoverArt = blurredCoverArt,
+        albumArtist = audioTags.albumArtist,
         sampleRateHz = audioTags.sampleRate,
         bitDepth = audioTags.bitsPerSample,
         channels = audioTags.channels,
         fileSizeBytes = file.length(),
         explicitCodec = codec,
         explicitBitrateKbps = audioTags.bitrateKbps,
-        isFloatPcm = audioTags.isFloatPcm
+        isFloatPcm = audioTags.isFloatPcm,
+        secondaryColor = secondaryColor,
+        tertiaryColor = tertiaryColor,
+        accentColorCount = accentColorCount
     )
 }
 

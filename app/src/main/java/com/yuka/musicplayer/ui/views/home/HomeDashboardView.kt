@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.views
+package com.yuka.musicplayer.ui.views.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,10 +29,13 @@ import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.model.Playlist
 import com.yuka.musicplayer.model.ScannedMusicItem
 import com.yuka.musicplayer.model.TrackInfo
-import com.yuka.musicplayer.ui.components.GlyphFolder
-import com.yuka.musicplayer.ui.components.GlyphMusicNote
+import com.yuka.musicplayer.ui.common.StableList
+import com.yuka.musicplayer.ui.common.StableRef
+import com.yuka.musicplayer.ui.components.glyphs.GlyphFolder
+import com.yuka.musicplayer.ui.components.glyphs.GlyphMusicNote
 import com.yuka.musicplayer.ui.components.LocalListScrollStateFlow
 import com.yuka.musicplayer.ui.components.OtoTonalButton
+import com.yuka.musicplayer.ui.components.nav.OtoLiquidGlassTopHeaderOverlay
 import com.yuka.musicplayer.ui.components.rememberListScrollStateFlow
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
@@ -52,13 +55,18 @@ import java.io.File
  */
 @Composable
 internal fun HomeDashboardView(
-    scannedItems: List<ScannedMusicItem>,
-    playlists: List<Playlist>,
-    currentTrack: TrackInfo?,
+    scannedItemsState: StableList<ScannedMusicItem>,
+    playlistsState: StableList<Playlist>,
+    currentTrackState: StableRef<TrackInfo?>,
     isPeqActive: Boolean,
     isCompressorActive: Boolean,
+    onOpenStatistics: () -> Unit = {},
+    onOpenAlbumDetail: (String) -> Unit = {},
+    onOpenAlbumsOverlay: () -> Unit = {},
+    onPlayAlbumTracks: (List<ScannedMusicItem>) -> Unit = {},
     onOpenPeq: () -> Unit,
     onShuffleAll: () -> Unit,
+    onOpenQuickMix: () -> Unit = onShuffleAll,
     onNavigateToSongs: () -> Unit,
     onNavigateToFolders: () -> Unit,
     onNavigateToPlaylists: () -> Unit,
@@ -70,6 +78,9 @@ internal fun HomeDashboardView(
     bentoState: HomeBentoState? = null,
     modifier: Modifier = Modifier
 ) {
+    val scannedItems = scannedItemsState.items
+    val playlists = playlistsState.items
+    val currentTrack = currentTrackState.value
     val accent = LocalAccentColor.current
     val resolvedBentoState = bentoState ?: remember(scannedItems, playlists) {
         buildHomeBentoState(scannedItems = scannedItems, playlists = playlists)
@@ -79,12 +90,13 @@ internal fun HomeDashboardView(
     val scrollStateFlow = rememberListScrollStateFlow(listState)
 
     CompositionLocalProvider(LocalListScrollStateFlow provides scrollStateFlow) {
-        LazyColumn(
-            state = listState,
-            modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = topContentPadding + 8.dp, bottom = bottomContentPadding + 18.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
+        Box(modifier = modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = topContentPadding + 8.dp, bottom = bottomContentPadding + 18.dp),
+                verticalArrangement = Arrangement.spacedBy(BentoGridTokens.GUTTER_DP.dp)
+            ) {
             if (resolvedBentoState.totalSongs == 0) {
                 item(key = "home_empty_library", contentType = "home_empty_library") {
                     Box(
@@ -134,18 +146,9 @@ internal fun HomeDashboardView(
                     HomeBentoHeroRow(
                         state = resolvedBentoState,
                         onShuffleAll = onShuffleAll,
+                        onOpenQuickMix = onOpenQuickMix,
                         onNavigateToSongs = onNavigateToSongs,
                         onNavigateToFolders = onNavigateToFolders
-                    )
-                }
-
-                item(key = "home_bento_recent", contentType = "home_bento_recent") {
-                    HomeBentoRecentGrid(
-                        recentTracks = resolvedBentoState.recentTracks,
-                        activeFilePath = activeFilePath,
-                        onSeeAllClick = onNavigateToSongs,
-                        onSelectTrack = onSelectTrack,
-                        onTrackLongPressed = onTrackLongPressed
                     )
                 }
 
@@ -154,8 +157,7 @@ internal fun HomeDashboardView(
                         state = resolvedBentoState,
                         isPeqActive = isPeqActive,
                         isCompressorActive = isCompressorActive,
-                        onNavigateToPlaylists = onNavigateToPlaylists,
-                        onSelectPlaylist = onSelectPlaylist,
+                        onOpenStatistics = onOpenStatistics,
                         onOpenPeq = onOpenPeq
                     )
                 }
@@ -164,11 +166,34 @@ internal fun HomeDashboardView(
                     item(key = "home_bento_albums", contentType = "home_bento_albums") {
                         HomeBentoAlbumsRow(
                             albums = resolvedBentoState.topAlbums,
+                            onOpenAlbum = onOpenAlbumDetail,
+                            onOpenAlbumsOverlay = onOpenAlbumsOverlay,
+                            onPlayAlbumTracks = onPlayAlbumTracks,
                             onSelectTrack = onSelectTrack
                         )
                     }
                 }
+
+                item(key = "home_bento_recent", contentType = "home_bento_recent") {
+                    HomeBentoRecentGrid(
+                        recentTracks = resolvedBentoState.recentTracks,
+                        featuredPlaylists = resolvedBentoState.featuredPlaylists,
+                        playlistCount = resolvedBentoState.playlistCount,
+                        activeFilePath = activeFilePath,
+                        onNavigateToPlaylists = onNavigateToPlaylists,
+                        onSelectPlaylist = onSelectPlaylist,
+                        onSelectTrack = onSelectTrack,
+                        onTrackLongPressed = onTrackLongPressed
+                    )
+                }
             }
+            }
+
+            OtoLiquidGlassTopHeaderOverlay(
+                topContentPadding = topContentPadding,
+                featherTailDp = 22.dp,
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {}
         }
     }
 }

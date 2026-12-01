@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.views
+package com.yuka.musicplayer.ui.views.settings
 
 import com.yuka.musicplayer.ui.views.settings.SettingsSubPage
 
@@ -12,15 +12,9 @@ internal data class SettingsSearchEntry(
 internal val SETTINGS_SEARCH_ENTRIES: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(
         title = "Theme Mode (Dark / Light)",
-        subtitle = "Switch between AMOLED dark and high-contrast light themes",
+        subtitle = "Switch between dark and high-contrast light themes",
         targetPage = SettingsSubPage.APPEARANCE,
-        keywords = listOf("dark mode", "light mode", "theme", "appearance", "oled", "canvas")
-    ),
-    SettingsSearchEntry(
-        title = "Now Playing Theme",
-        subtitle = "Editorial Blur, Living Mist, or Material You layout",
-        targetPage = SettingsSubPage.APPEARANCE,
-        keywords = listOf("now playing", "editorial", "mist", "material you", "blur")
+        keywords = listOf("dark mode", "light mode", "theme", "appearance", "tonal m3", "album artwork", "canvas")
     ),
     SettingsSearchEntry(
         title = "Accent Color & Curated Palettes",
@@ -29,16 +23,22 @@ internal val SETTINGS_SEARCH_ENTRIES: List<SettingsSearchEntry> = listOf(
         keywords = listOf("accent", "color", "palette", "material you", "wallpaper", "fixed")
     ),
     SettingsSearchEntry(
-        title = "Mini Player & Modal Blur",
-        subtitle = "Skip buttons on mini player and backdrop blur toggle",
+        title = "Modal Backdrop Blur & Display",
+        subtitle = "Background blur behind modals and sheets, typography scale, and haptics",
         targetPage = SettingsSubPage.APPEARANCE,
-        keywords = listOf("mini player", "skip", "backdrop", "blur", "font scale", "haptic")
+        keywords = listOf("backdrop", "blur", "modal", "font scale", "haptic")
+    ),
+    SettingsSearchEntry(
+        title = "Navigation Bar & Bottom Tabs",
+        subtitle = "Attach, detach, and reorder 2–4 tabs from Home, Songs, Folders, Playlists, Stats, Artists, Albums",
+        targetPage = SettingsSubPage.NAVIGATION_BAR,
+        keywords = listOf("navigation", "navbar", "bottom bar", "tabs", "customize", "reorder", "statistics", "artists", "albums")
     ),
     SettingsSearchEntry(
         title = "Keep Screen Awake & Default Launch",
-        subtitle = "Startup tab (Home, Songs, Folders, Playlists) & wake lock",
+        subtitle = "Startup tab (Home or any pinned navigation tab), playback & lyrics wake lock",
         targetPage = SettingsSubPage.PLAYBACK_AUDIO,
-        keywords = listOf("keep awake", "screen", "default", "launch", "home", "songs", "folders", "playlists")
+        keywords = listOf("keep awake", "awake", "lyrics", "timeout", "screen", "default", "launch", "home", "songs", "folders", "playlists", "statistics", "artists", "albums")
     ),
     SettingsSearchEntry(
         title = "USB Buffer Depth & Audio DSP Studio",

@@ -87,8 +87,10 @@ fun rememberDacVolumeState(
     val coroutineScope = rememberCoroutineScope()
 
     val initialHwEnabled = remember { sharedPref.getBoolean("dac_hw_volume_enabled", false) }
-    val initDacName = remember(isDacConnected) { resolveConnectedDacProductName(audioEngine, isDacConnected) }
-    val initialVolume = remember(isDacConnected) { loadSavedVolumeForDac(sharedPref, initDacName, isDacConnected) }
+    val initialVolume = remember {
+        val defaultFallback = getDefaultVolumeForMode(isDacConnected, false)
+        sharedPref.getFloat("last_volume", defaultFallback).coerceIn(0f, 1f)
+    }
 
     val state = remember {
         DacVolumeState(
@@ -100,7 +102,7 @@ fun rememberDacVolumeState(
     }
 
     var activeVolumePrefKey by remember {
-        mutableStateOf(buildVolumePrefKey(initDacName, isDacConnected))
+        mutableStateOf(buildVolumePrefKey("", false))
     }
 
     var isProgrammaticVolumeSwitch by remember { mutableStateOf(false) }
@@ -170,20 +172,23 @@ fun rememberDacVolumeState(
     state.onVolumeChange = { vol -> state.currentVolume = vol }
 
     state.onDacReadyVolumeSync = { dacName ->
-        val resolvedName = dacName.ifBlank { resolveConnectedDacProductName(audioEngine, true) }
-        val newKey = buildVolumePrefKey(resolvedName, true)
-        activeVolumePrefKey = newKey
-        val savedVol = loadSavedVolumeForDac(sharedPref, resolvedName, true)
-        isProgrammaticVolumeSwitch = true
-        state.currentVolume = savedVol
-        val allowHwMode = state.isHardwareVolumeEnabled && !isPeqEnabled && !isCompressorEnabled
-        audioEngine.setSoftwareVolume(savedVol)
-        audioEngine.setHardwareVolumeEnabled(allowHwMode)
-        state.isHardwareVolumeSupported = audioEngine.isHardwareVolumeSupported()
-        state.isHardwareVolumeActive = audioEngine.isHardwareVolumeActive()
-
         modeSwitchJob?.cancel()
         modeSwitchJob = coroutineScope.launch(Dispatchers.IO) {
+            val resolvedName = dacName.ifBlank { resolveConnectedDacProductName(audioEngine, true) }
+            val newKey = buildVolumePrefKey(resolvedName, true)
+            val savedVol = loadSavedVolumeForDac(sharedPref, resolvedName, true)
+            val allowHwMode = state.isHardwareVolumeEnabled && !isPeqEnabled && !isCompressorEnabled
+            audioEngine.setSoftwareVolume(savedVol)
+            audioEngine.setHardwareVolumeEnabled(allowHwMode)
+            val hwSupported0 = audioEngine.isHardwareVolumeSupported()
+            val hwActive0 = audioEngine.isHardwareVolumeActive()
+            withContext(Dispatchers.Main) {
+                activeVolumePrefKey = newKey
+                isProgrammaticVolumeSwitch = true
+                state.currentVolume = savedVol
+                state.isHardwareVolumeSupported = hwSupported0
+                state.isHardwareVolumeActive = hwActive0
+            }
             delay(50L)
             val active1 = audioEngine.isHardwareVolumeActive()
             val supported1 = audioEngine.isHardwareVolumeSupported()
@@ -219,22 +224,33 @@ fun rememberDacVolumeState(
     }
 
     LaunchedEffect(isDacConnected) {
-        val dacName = resolveConnectedDacProductName(audioEngine, isDacConnected)
+        val dacName = withContext(Dispatchers.IO) {
+            resolveConnectedDacProductName(audioEngine, isDacConnected)
+        }
         val newKey = buildVolumePrefKey(dacName, isDacConnected)
         if (activeVolumePrefKey != newKey) {
             activeVolumePrefKey = newKey
             val targetVol = loadSavedVolumeForDac(sharedPref, dacName, isDacConnected)
             isProgrammaticVolumeSwitch = true
             state.currentVolume = targetVol
-            audioEngine.setSoftwareVolume(targetVol)
+            withContext(Dispatchers.IO) {
+                audioEngine.setSoftwareVolume(targetVol)
+            }
         }
         if (isDacConnected) {
             val allowHwMode = state.isHardwareVolumeEnabled && !isPeqEnabled && !isCompressorEnabled
-            audioEngine.setHardwareVolumeEnabled(allowHwMode)
+            withContext(Dispatchers.IO) {
+                audioEngine.setHardwareVolumeEnabled(allowHwMode)
+            }
             delay(50L)
-            state.isHardwareVolumeSupported = audioEngine.isHardwareVolumeSupported()
-            state.isHardwareVolumeActive = audioEngine.isHardwareVolumeActive() ||
-                (allowHwMode && state.isHardwareVolumeSupported && !audioEngine.isPlaying())
+            val (hwSupported, hwActive) = withContext(Dispatchers.IO) {
+                val supported = audioEngine.isHardwareVolumeSupported()
+                val active = audioEngine.isHardwareVolumeActive() ||
+                    (allowHwMode && supported && !audioEngine.isPlaying())
+                supported to active
+            }
+            state.isHardwareVolumeSupported = hwSupported
+            state.isHardwareVolumeActive = hwActive
         } else {
             state.isHardwareVolumeActive = false
             state.isHardwareVolumeSupported = false

@@ -1,9 +1,9 @@
 package com.yuka.musicplayer.ui.app
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.layout.LayoutCoordinates
-import com.yuka.musicplayer.ui.theme.NowPlayingStyle
 import com.yuka.musicplayer.ui.theme.OtoMotion
 import com.yuka.musicplayer.ui.views.player.NowPlayingLayoutMetrics
 import kotlin.math.PI
@@ -107,6 +107,12 @@ internal object OtoSheetChoreography {
     val OtoQuinticOutEasing: Easing = Easing { t -> quinticOut(t) }
 
     /**
+     * Smooth deceleration curve for programmatic/tap-to-open sheet expansion so early frames
+     * visibly travel from the bottom edge rather than jumping most of the screen on Frame 1.
+     */
+    val TapSheetEasing: Easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1f)
+
+    /**
      * Oto-calibrated settle duration in ms: fast flings finish crisply (~160..320ms),
      * slow drags or taps glide cleanly (~350ms), clamped to 160..420ms.
      */
@@ -115,7 +121,7 @@ internal object OtoSheetChoreography {
         targetProgress: Float,
         velocityYPxPerSec: Float,
         travelHeightPx: Float,
-        screenWidthPx: Float = 1080f
+        @Suppress("UNUSED_PARAMETER") screenWidthPx: Float = 1080f
     ): Int {
         val deltaP = abs(targetProgress - currentProgress)
         if (deltaP < 1e-4f) return 0
@@ -262,6 +268,37 @@ internal object OtoSheetChoreography {
         )
     }
 
+    /**
+     * Collision-safe reversible vertical trajectory for portrait metadata morphing:
+     * Keeps title & artist below the growing artwork (`artBottom + clearancePx`) throughout
+     * the horizontal overlap zone while smoothly returning exact endpoints at `p = 0f` and `p = 1f`.
+     */
+    fun computeCollisionSafeMorphMetaTop(
+        p: Float,
+        miniMeta: MorphMetaRect,
+        heroMeta: MorphMetaRect,
+        artFrame: MorphArtworkFrame,
+        heroArtSizePx: Float,
+        clearancePx: Float
+    ): Float {
+        val clamped = p.coerceIn(0f, 1f)
+        val linearTop = miniMeta.top + (heroMeta.top - miniMeta.top) * clamped
+        if (clamped <= 0.0001f || clamped >= 0.9999f || heroMeta.top <= miniMeta.top) return linearTop
+        val artHalf = heroArtSizePx * artFrame.scale * 0.5f
+        val artRight = artFrame.centerX + artHalf
+        val artBottom = artFrame.centerY + artHalf
+        val metaLeft = miniMeta.left + (heroMeta.left - miniMeta.left) * clamped
+        val safeClearance = clearancePx.coerceAtLeast(1f)
+        val horizontalPenetration = artRight - metaLeft
+        if (horizontalPenetration <= 0f) return linearTop
+
+        val overlapFactor = (horizontalPenetration / (safeClearance * 0.5f)).coerceIn(0f, 1f)
+        val safeFloor = artBottom + safeClearance
+        val pushedTop = maxOf(linearTop, safeFloor)
+        val blended = linearTop + (pushedTop - linearTop) * overlapFactor
+        return blended.coerceAtMost(heroMeta.top)
+    }
+
     /** Geometric fallback hero bounds used before TrackView completes its first layout pass */
     fun estimateDefaultHeroBounds(
         sheetWidthPx: Float,
@@ -278,19 +315,17 @@ internal object OtoSheetChoreography {
         return MorphRect(left = left, top = top, size = size, cornerRadiusPx = heroCornerPx)
     }
 
-    /** Theme-aligned fallback hero bounds matching NowPlayingLayoutMetrics */
-    fun estimateHeroBoundsForStyle(
+    /** Unified fallback hero bounds matching NowPlayingLayoutMetrics */
+    fun estimateHeroBounds(
         sheetWidthPx: Float,
         sheetHeightPx: Float,
         statusBarTopPx: Float,
-        density: Float,
-        style: NowPlayingStyle
+        density: Float
     ): MorphRect {
         val safeDensity = density.coerceAtLeast(0.5f)
         val spec = NowPlayingLayoutMetrics.computeHeroArtSpec(
             screenWidthDp = sheetWidthPx / safeDensity,
-            screenHeightDp = sheetHeightPx / safeDensity,
-            style = style
+            screenHeightDp = sheetHeightPx / safeDensity
         )
         val sizePx = (spec.sizeDp * safeDensity).coerceAtLeast(120f)
         val cornerPx = (spec.cornerRadiusDp * safeDensity).coerceAtLeast(0f)

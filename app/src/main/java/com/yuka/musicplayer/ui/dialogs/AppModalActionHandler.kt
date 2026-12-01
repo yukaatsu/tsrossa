@@ -26,6 +26,7 @@ class AppModalActionHandler(
     private val setSelectedPlaylistId: (String) -> Unit,
     private val getPlaylistPaths: () -> List<String>,
     private val getCurrentPlaybackSourceStr: () -> String,
+    private val getActivePlayingPlaylistId: () -> String? = { null },
     private val isShuffleEnabled: () -> Boolean,
     private val getShuffledList: () -> List<File>,
     private val setShuffledList: (List<File>) -> Unit,
@@ -39,7 +40,9 @@ class AppModalActionHandler(
         targetSource: PlaybackSource?,
         initialSeekSeconds: Double,
         fromPriorityQueue: Boolean,
-        expandNowPlaying: Boolean
+        expandNowPlaying: Boolean,
+        queueContextFiles: List<File>?,
+        shuffleOverride: Boolean?
     ) -> Unit,
     private val onDismissPermissionDialog: () -> Unit,
     private val onDismissQueuePanel: () -> Unit,
@@ -77,18 +80,25 @@ class AppModalActionHandler(
             setPriorityQueue(updated)
             AudioPlayerManager.priorityQueue = updated
         }
-        val targetSource = if (getPlaylistPaths().any { it == file.absolutePath }) {
-            PlaybackSource.PLAYLIST
+        val activeSource = runCatching {
+            PlaybackSource.valueOf(getCurrentPlaybackSourceStr())
+        }.getOrDefault(PlaybackSource.LIBRARY)
+        val activePlaylistId = if (activeSource == PlaybackSource.PLAYLIST) {
+            getActivePlayingPlaylistId()?.takeIf { it.isNotBlank() }
         } else {
-            PlaybackSource.LIBRARY
+            null
         }
-        playTrack(file, false, true, targetSource, null, null, -1.0, wasInQueue, true)
+        playTrack(file, false, true, activeSource, activePlaylistId, activeSource, -1.0, wasInQueue, true, null, null)
     }
 
     fun onPlayTrackAction(target: File, targetSource: PlaybackSource) {
         onDismissTrackOptions()
-        val playlistId = if (targetSource == PlaybackSource.PLAYLIST) getSelectedPlaylistId() else null
-        playTrack(target, false, true, targetSource, playlistId, null, -1.0, false, true)
+        val playlistId = if (targetSource == PlaybackSource.PLAYLIST) {
+            getSelectedPlaylistId().takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        playTrack(target, false, true, targetSource, playlistId, targetSource, -1.0, false, true, null, null)
     }
 
     fun onPlayNextInQueue(target: File) {
@@ -114,7 +124,7 @@ class AppModalActionHandler(
 
     fun onAddToPlaylist(playlistId: String, pathToAdd: String) {
         coroutineScope.launch(Dispatchers.IO) {
-            val updated = com.yuka.musicplayer.util.PlaylistStorageHelper.addTrackToPlaylist(context, playlistId, pathToAdd)
+            val updated = com.yuka.musicplayer.data.library.PlaylistRepository.addTrackSync(context, playlistId, pathToAdd)
             if (updated != null) {
                 withContext(Dispatchers.Main) {
                     setAllPlaylists(updated)
@@ -124,20 +134,73 @@ class AppModalActionHandler(
         }
     }
 
-    fun onRemoveFromPlaylist(playlistId: String, pathToRemove: String) {
+    fun onAddTracksToPlaylist(
+        playlistId: String,
+        playlistName: String,
+        pathsToAdd: List<String>,
+        onComplete: () -> Unit = {}
+    ) {
+        if (pathsToAdd.isEmpty()) {
+            onComplete()
+            return
+        }
         coroutineScope.launch(Dispatchers.IO) {
-            val updated = com.yuka.musicplayer.util.PlaylistStorageHelper.removeTrackFromPlaylist(context, playlistId, pathToRemove)
-            if (updated != null) {
-                withContext(Dispatchers.Main) {
+            val result = com.yuka.musicplayer.data.library.PlaylistRepository.addTracks(
+                context = context,
+                playlistId = playlistId,
+                trackPaths = pathsToAdd
+            )
+            withContext(Dispatchers.Main) {
+                if (result != null) {
+                    val (addedCount, updated) = result
                     setAllPlaylists(updated)
-                    if (getCurrentPlaybackSourceStr() == PlaybackSource.PLAYLIST.name && AudioPlayerManager.activePlayingPlaylistId == playlistId) {
+                    val msg = if (addedCount > 0) {
+                        "$addedCount ${if (addedCount == 1) "track" else "tracks"} added to '$playlistName'"
+                    } else {
+                        "Already in '$playlistName'"
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+                onComplete()
+            }
+        }
+    }
+
+    fun onRemoveFromPlaylist(playlistId: String, pathToRemove: String) {
+        onRemoveTracksFromPlaylist(playlistId, setOf(pathToRemove))
+    }
+
+    fun onRemoveTracksFromPlaylist(
+        playlistId: String,
+        pathsToRemove: Set<String>,
+        onComplete: () -> Unit = {}
+    ) {
+        if (pathsToRemove.isEmpty()) {
+            onComplete()
+            return
+        }
+        coroutineScope.launch(Dispatchers.IO) {
+            val updated = com.yuka.musicplayer.data.library.PlaylistRepository.removeTracks(
+                context = context,
+                playlistId = playlistId,
+                trackPaths = pathsToRemove
+            )
+            withContext(Dispatchers.Main) {
+                if (updated != null) {
+                    setAllPlaylists(updated)
+                    if (getCurrentPlaybackSourceStr() == PlaybackSource.PLAYLIST.name &&
+                        AudioPlayerManager.activePlayingPlaylistId == playlistId
+                    ) {
                         if (isShuffleEnabled()) {
-                            setShuffledList(getShuffledList().filter { it.absolutePath != pathToRemove })
+                            setShuffledList(getShuffledList().filter { it.absolutePath !in pathsToRemove })
                         }
                         syncPreparedNextTrack()
                     }
-                    Toast.makeText(context, "Removed from playlist", Toast.LENGTH_SHORT).show()
+                    val count = pathsToRemove.size
+                    val msg = if (count == 1) "Removed from playlist" else "Removed $count tracks from playlist"
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 }
+                onComplete()
             }
         }
     }

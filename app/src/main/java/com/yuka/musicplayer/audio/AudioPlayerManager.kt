@@ -3,30 +3,21 @@ package com.yuka.musicplayer.audio
 import android.content.Context
 import android.util.Log
 import com.yuka.musicplayer.audio.compressor.CompressorConfig
-import com.yuka.musicplayer.audio.compressor.CompressorPreferencesHelper
 import com.yuka.musicplayer.audio.compressor.SavedCustomCompressorProfile
+import com.yuka.musicplayer.data.stats.PlaybackActivityRecorder
 import com.yuka.musicplayer.model.PlaybackSource
 import com.yuka.musicplayer.model.TrackInfo
+import com.yuka.musicplayer.ui.diagnostics.ConnectedDacIdentity
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
+import com.yuka.musicplayer.audio.peq.PeqConfiguration
+import com.yuka.musicplayer.audio.peq.UserPeqPreset
 
 object AudioPlayerManager {
     lateinit var audioEngine: AudioEngine
     lateinit var usbAudioController: UsbAudioController
     private var appContext: Context? = null
 
-    private val bootExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "tsrossa-audio-boot").apply {
-            priority = Thread.MAX_PRIORITY - 1
-        }
-    }
-    private val initStarted = AtomicBoolean(false)
-    private val initLatch = CountDownLatch(1)
-    private val lastAsyncUsbScanMs = AtomicLong(0L)
+    internal val sessionStore = PlaybackSessionStore()
 
     @Volatile
     var isInitialized = false
@@ -52,16 +43,37 @@ object AudioPlayerManager {
     var cachedCustomCompressorProfile: SavedCustomCompressorProfile? = null
         private set
 
-    var currentTrack: TrackInfo? = null
-    var isPlaying: Boolean = false
-    var isDacConnected: Boolean = false
-    var currentPlaybackSource: PlaybackSource = PlaybackSource.LIBRARY
-    var activePlayingPlaylistId: String? = null
-    var playlistPaths: List<String> = emptyList()
-    var priorityQueue: List<File> = emptyList()
-    var hasEvaluatedStartupModalSession: Boolean = false
+    @Volatile
+    var activeDacIdentity: ConnectedDacIdentity? = null
 
-    // Callbacks registered by UI / Playback coordinator (MainActivity)
+    var currentTrack: TrackInfo?
+        get() = sessionStore.current.currentTrack
+        set(value) = sessionStore.update { it.copy(currentTrack = value) }
+
+    var isPlaying: Boolean
+        get() = sessionStore.current.isPlaying
+        set(value) = sessionStore.update { it.copy(isPlaying = value) }
+
+    var isDacConnected: Boolean
+        get() = sessionStore.current.isDacConnected
+        set(value) = sessionStore.update { it.copy(isDacConnected = value) }
+
+    var currentPlaybackSource: PlaybackSource
+        get() = sessionStore.current.currentPlaybackSource
+        set(value) = sessionStore.update { it.copy(currentPlaybackSource = value) }
+
+    var activePlayingPlaylistId: String?
+        get() = sessionStore.current.activePlayingPlaylistId
+        set(value) = sessionStore.update { it.copy(activePlayingPlaylistId = value) }
+
+    var playlistPaths: List<String>
+        get() = sessionStore.current.playlistPaths
+        set(value) = sessionStore.update { it.copy(playlistPaths = value) }
+
+    var priorityQueue: List<File>
+        get() = sessionStore.current.priorityQueue
+        set(value) = sessionStore.update { it.copy(priorityQueue = value) }
+
     var onPlayNext: (() -> Unit)? = null
     var onPlayPrev: (() -> Unit)? = null
     var onTogglePlay: (() -> Unit)? = null
@@ -72,33 +84,36 @@ object AudioPlayerManager {
     var onNotificationUpdateRequired: (() -> Unit)? = null
 
     /**
-     * Non-blocking startup entry point: prepares lightweight engine/controller references so UI can
-     * compose Frame 1 immediately, then dispatches native + JSON + JNI DSP restoration onto [bootExecutor].
+     * Non-blocking startup entry point preparing engine/USB handles immediately and restoring DSP on the boot thread.
      */
     fun initializeAsync(context: Context) {
         val ctx = context.applicationContext
-        if (!initStarted.compareAndSet(false, true)) return
-
         appContext = ctx
         if (!::audioEngine.isInitialized) {
             audioEngine = AudioEngine()
         }
         if (!::usbAudioController.isInitialized) {
             usbAudioController = UsbAudioController(ctx)
+        } else {
+            usbAudioController.ensureRegistered()
         }
-        wireUsbCallbacks(ctx)
-
-        bootExecutor.execute {
-            try {
-                restoreAndApplyAudioSettings(ctx)
-                isInitialized = true
-                requestUsbScanInternal(force = true)
-            } catch (t: Throwable) {
-                Log.e("AudioPlayerManager", "Async audio boot error", t)
-            } finally {
-                initLatch.countDown()
-            }
-        }
+        AudioBootBootstrapper.startAsyncBoot(
+            context = ctx,
+            audioEngine = audioEngine,
+            usbAudioController = usbAudioController,
+            sessionStore = sessionStore,
+            onPrefsLoaded = { snapshot ->
+                cachedPeqConfig = snapshot.peqConfig
+                cachedUserPeqPresets = snapshot.userPeqPresets
+                cachedCompressorConfig = snapshot.compressorConfig
+                cachedCustomCompressorProfile = snapshot.customCompressorProfile
+                hasAppliedInitialAudioPrefs = true
+            },
+            onBootReady = { isInitialized = true },
+            onDacReady = { dacName -> onDacReady?.invoke(dacName) },
+            onDacDetached = { handleDacDetached() },
+            onStateChanged = { notifyStateChanged() }
+        )
     }
 
     /**
@@ -112,90 +127,17 @@ object AudioPlayerManager {
 
     fun ensureInitialized(timeoutMs: Long = 2500L) {
         if (isInitialized) return
-        runCatching { initLatch.await(timeoutMs, TimeUnit.MILLISECONDS) }
+        AudioBootBootstrapper.awaitBoot(timeoutMs)
     }
 
     fun requestUsbScanAsync(force: Boolean = false) {
         if (!::usbAudioController.isInitialized) return
-        val now = android.os.SystemClock.uptimeMillis()
-        val prev = lastAsyncUsbScanMs.get()
-        if (!force && (now - prev) in 0L until 500L) return
-        lastAsyncUsbScanMs.set(now)
-        bootExecutor.execute {
-            ensureInitialized(1500L)
-            requestUsbScanInternal(force = force)
-        }
-    }
-
-    private fun requestUsbScanInternal(force: Boolean) {
-        if (!::usbAudioController.isInitialized) return
-        if (!force && isDacConnected) return
-        usbAudioController.scanAndRequestPermission()
-    }
-
-    private fun restoreAndApplyAudioSettings(context: Context) {
-        val prefs = com.yuka.musicplayer.core.prefs.AppPreferences.get(context)
-        val usbProfile = prefs.getInt("usb_buffer_profile", 1)
-        AudioEngine.applyBufferProfile(usbProfile)
-
-        val peqConfig = PeqPreferencesHelper.load(prefs)
-        val userPresets = PeqPreferencesHelper.loadUserPresets(prefs)
-        val compConfig = CompressorPreferencesHelper.load(prefs)
-        val savedCustomComp = CompressorPreferencesHelper.loadSavedCustomProfile(prefs)
-
-        cachedPeqConfig = peqConfig
-        cachedUserPeqPresets = userPresets
-        cachedCompressorConfig = compConfig
-        cachedCustomCompressorProfile = savedCustomComp
-
-        PeqPreferencesHelper.applyToEngine(audioEngine, peqConfig)
-        CompressorPreferencesHelper.applyToEngine(audioEngine, compConfig)
-        val initialHwVol = prefs.getBoolean("dac_hw_volume_enabled", false) &&
-            !peqConfig.enabled && !compConfig.enabled
-        audioEngine.setHardwareVolumeEnabled(initialHwVol)
-        hasAppliedInitialAudioPrefs = true
-    }
-
-    private fun wireUsbCallbacks(context: Context) {
-        usbAudioController.onDeviceReady = { fd ->
-            UsbAudioController.log("AudioPlayerManager onDeviceReady: calling audioEngine.initUsbDac(FD=$fd)")
-            isDacConnected = audioEngine.initUsbDac(fd)
-            UsbAudioController.log("AudioPlayerManager onDeviceReady: initUsbDac returned $isDacConnected")
-            if (!isDacConnected) {
-                Log.e("AudioPlayerManager", "initUsbDac failed for FD $fd! Closing USB connection to avoid wedged state.")
-                usbAudioController.closeDevice()
-            } else {
-                val currentPrefs = com.yuka.musicplayer.core.prefs.AppPreferences.get(context)
-                val currentPeq = PeqPreferencesHelper.load(currentPrefs)
-                val currentComp = CompressorPreferencesHelper.load(currentPrefs)
-                AudioEngine.applyBufferProfile(currentPrefs.getInt("usb_buffer_profile", 1))
-                PeqPreferencesHelper.applyToEngine(audioEngine, currentPeq)
-                CompressorPreferencesHelper.applyToEngine(audioEngine, currentComp)
-                val dacName = try {
-                    val infoJson = org.json.JSONObject(audioEngine.getDacInfo())
-                    infoJson.optString("productName", "USB DAC")
-                } catch (e: Exception) {
-                    "USB DAC"
-                }
-                val savedVol = loadSavedVolumeForDac(currentPrefs, dacName, true)
-                val hwVolEnabled = currentPrefs.getBoolean("dac_hw_volume_enabled", false) &&
-                    !currentPeq.enabled && !currentComp.enabled
-                audioEngine.setSoftwareVolume(savedVol)
-                audioEngine.setHardwareVolumeEnabled(hwVolEnabled)
-                // Activate phone speaker redirection immediately for both Standby/PAUSE and PLAY (#NOTE 1)
-                PhoneSpeakerRoutingCoordinator.onDacConnected(context.applicationContext)
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    onDacReady?.invoke(dacName)
-                }
-            }
-            Log.i("AudioPlayerManager", "USB DAC initialized. Connected: $isDacConnected")
-            notifyStateChanged()
-        }
-
-        usbAudioController.onDeviceDetached = {
-            Log.w("AudioPlayerManager", "USB DAC physically detached. Handling safe teardown.")
-            handleDacDetached()
-        }
+        AudioBootBootstrapper.requestUsbScanAsync(
+            usbAudioController = usbAudioController,
+            isInitializedProvider = { isInitialized },
+            isDacConnectedProvider = { isDacConnected },
+            force = force
+        )
     }
 
     fun requestPlayNext() {
@@ -231,11 +173,12 @@ object AudioPlayerManager {
     }
 
     fun handleDacDetached() {
+        PlaybackActivityRecorder.onPlaybackStopped(completed = false)
+        activeDacIdentity = null
         PhoneSpeakerRoutingCoordinator.onDacDisconnected(appContext)
         audioEngine.closeUsbDac()
         audioEngine.pauseAudio()
-        isPlaying = false
-        isDacConnected = false
+        sessionStore.update { it.copy(isPlaying = false, isDacConnected = false) }
         notifyStateChanged()
         onDacDetached?.invoke()
     }
@@ -245,25 +188,52 @@ object AudioPlayerManager {
     }
 
     fun notifyStateChanged() {
+        sessionStore.emitEvent(PlaybackUiEvent.NotificationSyncRequested)
         onNotificationUpdateRequired?.invoke()
     }
 
+    /**
+     * Lock-free, non-blocking immediate audio silencing safe to invoke from Main Thread shutdown hooks.
+     */
+    fun pauseImmediateForShutdown() {
+        PlaybackActivityRecorder.onPlaybackStopped(completed = false)
+        if (::audioEngine.isInitialized) {
+            runCatching { audioEngine.pauseAudio() }
+        }
+        sessionStore.update { it.copy(isPlaying = false) }
+        notifyStateChanged()
+    }
+
     fun release() {
-        if (!isInitialized) return
+        pauseImmediateForShutdown()
+        onPlayNext = null
+        onPlayPrev = null
+        onTogglePlay = null
+        onSeekTo = null
+        onNotificationUpdateRequired = null
+        if (::audioEngine.isInitialized) {
+            audioEngine.onTrackFinishedCallback = null
+            audioEngine.onTrackTransitionCallback = null
+            audioEngine.onUsbStallFaultCallback = null
+            audioEngine.onDeviceForceDisconnectedCallback = null
+            audioEngine.onFormatIncompatibleCallback = null
+        }
+        if (!isInitialized) {
+            sessionStore.resetSession()
+            return
+        }
         PhoneSpeakerRoutingCoordinator.onDacDisconnected(appContext)
         try {
-            audioEngine.pauseAudio()
             audioEngine.closeUsbDac()
         } catch (e: Exception) {
             Log.w("AudioPlayerManager", "Error closing audio engine during release: ${e.message}")
         }
-        usbAudioController.release()
-        currentTrack = null
-        isPlaying = false
-        isDacConnected = false
-        priorityQueue = emptyList()
+        if (::usbAudioController.isInitialized) {
+            usbAudioController.release()
+        }
+        sessionStore.resetSession()
         isInitialized = false
         hasAppliedInitialAudioPrefs = false
-        initStarted.set(false)
+        AudioBootBootstrapper.resetBootGate()
     }
 }

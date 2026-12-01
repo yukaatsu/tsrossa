@@ -2,7 +2,11 @@ package com.yuka.musicplayer.util
 
 import androidx.compose.ui.graphics.Color
 import com.yuka.musicplayer.ui.views.resolveArtworkScrimAlphas
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -150,5 +154,33 @@ class AlbumArtThumbnailCacheTest {
                 libraryPreviewBitmap = "preview_green"
             )
         )
+    }
+
+    @Test
+    fun testBlurredBackdropCache_isBoundedLru() {
+        val lru = BoundedLruCache<String, String>(TrackBackdropAndHeroCache.MAX_BLURRED_BACKDROP_ENTRIES)
+        for (i in 1..25) {
+            lru.put("/music/track_$i.flac", "backdrop_$i")
+        }
+        assertEquals(TrackBackdropAndHeroCache.MAX_BLURRED_BACKDROP_ENTRIES, lru.size())
+        assertNull(lru.get("/music/track_1.flac"))
+        assertEquals("backdrop_25", lru.get("/music/track_25.flac"))
+    }
+
+    @Test
+    fun testConcurrentMissingArtLoad_marksMissingAndResetsOnClear() = runBlocking {
+        AlbumArtThumbnailCache.clearCache()
+        val missingPath = "/nonexistent/concurrent_test_track.flac"
+        assertFalse(AlbumArtThumbnailCache.isKnownMissingArt(missingPath))
+
+        val results = (1..4).map {
+            async { AlbumArtThumbnailCache.loadThumbnail(missingPath) }
+        }.awaitAll()
+
+        assertTrue(results.all { it == null })
+        assertTrue(AlbumArtThumbnailCache.isKnownMissingArt(missingPath))
+
+        AlbumArtThumbnailCache.clearCache()
+        assertFalse(AlbumArtThumbnailCache.isKnownMissingArt(missingPath))
     }
 }

@@ -183,6 +183,31 @@ object PlaylistStorageHelper {
     fun addTrackToPlaylist(context: Context, playlistId: String, trackPath: String): List<Playlist>? = addTrackToPlaylist(context.filesDir, playlistId, trackPath)
 
     @Synchronized
+    fun addTracksToPlaylist(
+        baseDir: File,
+        playlistId: String,
+        trackPaths: List<String>
+    ): Pair<Int, List<Playlist>>? {
+        val current = loadAllPlaylists(baseDir).toMutableList()
+        val index = current.indexOfFirst { it.id == playlistId }
+        if (index == -1) return null
+        val target = current[index]
+        val existing = target.trackPaths.toHashSet()
+        val toAppend = trackPaths.distinct().filter { it.isNotBlank() && existing.add(it) }
+        if (toAppend.isEmpty()) return 0 to current
+
+        current[index] = target.copy(trackPaths = target.trackPaths + toAppend)
+        val saved = saveAllPlaylists(baseDir, current)
+        return if (saved) toAppend.size to current else null
+    }
+
+    fun addTracksToPlaylist(
+        context: Context,
+        playlistId: String,
+        trackPaths: List<String>
+    ): Pair<Int, List<Playlist>>? = addTracksToPlaylist(context.filesDir, playlistId, trackPaths)
+
+    @Synchronized
     fun removeTrackFromPlaylist(baseDir: File, playlistId: String, trackPath: String): List<Playlist>? {
         val current = loadAllPlaylists(baseDir).toMutableList()
         val index = current.indexOfFirst { it.id == playlistId }

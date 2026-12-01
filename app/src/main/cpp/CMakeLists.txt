@@ -6,7 +6,7 @@ include(FetchContent)
 FetchContent_Declare(
         libusb
         GIT_REPOSITORY https://github.com/libusb/libusb.git
-        GIT_TAG master
+        GIT_TAG v1.0.30
 )
 FetchContent_MakeAvailable(libusb)
 
@@ -19,10 +19,19 @@ execute_process(
 add_library(
         kewmobile
         SHARED
-        native-lib.cpp
-        UsbDacController.cpp
-        AudioStreamer.cpp
-        AudioEngineState.cpp
+        third_party/DrLibsImpl.cpp
+        state/AudioEngineState.cpp
+        jni/JniPlaybackBridge.cpp
+        jni/JniDspBridge.cpp
+        jni/JniTelemetryBridge.cpp
+        usb/UacDescriptorParser.cpp
+        usb/UsbVolumeController.cpp
+        usb/ControlEventDispatcher.cpp
+        usb/UsbDacSession.cpp
+        usb/UsbFormatNegotiator.cpp
+        stream/IsoUsbStreamEngine.cpp
+        stream/RingBufferDecoder.cpp
+        stream/PlaybackCoordinator.cpp
         ${libusb_SOURCE_DIR}/libusb/core.c
         ${libusb_SOURCE_DIR}/libusb/descriptor.c
         ${libusb_SOURCE_DIR}/libusb/hotplug.c
@@ -37,7 +46,13 @@ add_library(
 
 find_library(log-lib log)
 
-target_include_directories(kewmobile PRIVATE 
+target_include_directories(kewmobile PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party
+    ${CMAKE_CURRENT_SOURCE_DIR}/dsp
+    ${CMAKE_CURRENT_SOURCE_DIR}/state
+    ${CMAKE_CURRENT_SOURCE_DIR}/usb
+    ${CMAKE_CURRENT_SOURCE_DIR}/stream
     ${libusb_SOURCE_DIR}/android
     ${libusb_SOURCE_DIR}/libusb
     ${libusb_SOURCE_DIR}/libusb/os

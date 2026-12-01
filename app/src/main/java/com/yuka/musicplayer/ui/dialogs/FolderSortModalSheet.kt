@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.model.FolderSortField
 import com.yuka.musicplayer.model.SortOrder
 import com.yuka.musicplayer.ui.components.CyberBottomSheet
-import com.yuka.musicplayer.ui.components.GlyphCheck
+import com.yuka.musicplayer.ui.components.glyphs.GlyphCheck
 import com.yuka.musicplayer.ui.components.OtoGroupedCard
 import com.yuka.musicplayer.ui.components.OtoM3ESheetChrome
 import com.yuka.musicplayer.ui.components.OtoSectionEyebrow

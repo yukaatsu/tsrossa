@@ -11,7 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.ui.components.CyberBottomSheet
@@ -31,6 +31,7 @@ fun CreatePlaylistDialog(
 ) {
     var playlistName by remember(visible) { mutableStateOf("") }
     val accent = LocalAccentColor.current
+    val focusManager = LocalFocusManager.current
 
     CyberBottomSheet(
         visible = visible,
@@ -42,12 +43,16 @@ fun CreatePlaylistDialog(
             title = "New Playlist",
             description = "Enter a name for your custom playlist.",
             negativeText = "Cancel",
-            onNegative = onDismissRequest,
+            onNegative = {
+                focusManager.clearFocus(force = true)
+                onDismissRequest()
+            },
             positiveText = "Create",
             positiveEnabled = playlistName.isNotBlank(),
             onPositive = {
                 val trimmed = playlistName.trim()
                 if (trimmed.isNotEmpty()) {
+                    focusManager.clearFocus(force = true)
                     onConfirmCreate(trimmed)
                 }
             }

@@ -1,7 +1,8 @@
-package com.yuka.musicplayer.ui.views
+package com.yuka.musicplayer.ui.views.player
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -39,7 +40,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yuka.musicplayer.model.TrackInfo
-import com.yuka.musicplayer.ui.components.GlyphMusicNote
+import com.yuka.musicplayer.ui.components.glyphs.GlyphMusicNote
 import com.yuka.musicplayer.ui.theme.OtoMotion
 import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
 import com.yuka.musicplayer.util.AlbumArtThumbnailCache
@@ -49,19 +50,27 @@ import kotlin.math.abs
 @Composable
 internal fun AlbumArtHero(
     track: TrackInfo,
-    albumScale: Float,
+    isPlaying: Boolean,
     dynamicColor: Color,
-    cornerRadius: Dp = 28.dp,
+    cornerRadius: Dp = 24.dp,
     onSwipePrev: (() -> Unit)? = null,
     onSwipeNext: (() -> Unit)? = null,
     sheetProgressProvider: () -> Float = { 1f },
     onArtCoordinatesChanged: ((LayoutCoordinates, Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val playScaleAnim = remember { Animatable(if (isPlaying) 1f else 0.96f) }
+    LaunchedEffect(isPlaying) {
+        playScaleAnim.animateTo(
+            targetValue = if (isPlaying) 1f else 0.96f,
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f)
+        )
+    }
     val trackPath = track.file.absolutePath
     val sharpCoverBitmap = remember(trackPath, track.coverArt) {
         AlbumArtThumbnailCache.getHeroCoverImageBitmap(trackPath)
             ?: track.coverArt?.asImageBitmap()
+            ?: AlbumArtThumbnailCache.getImageBitmap(trackPath)
     }
     var lastValidHeroBitmap by remember { mutableStateOf<ImageBitmap?>(sharpCoverBitmap) }
     val isInitialPlaceholder = track.artist == "Loading..." && sharpCoverBitmap == null
@@ -165,11 +174,12 @@ internal fun AlbumArtHero(
             }
             .then(gestureModifier)
             .graphicsLayer {
+                val p = currentSheetProgressProvider().coerceIn(0f, 1f)
+                val syncedAlbumScale = 1f + (playScaleAnim.value - 1f) * p
                 val dragRatio = (abs(swipeOffsetX.value) / maxSwipePx.coerceAtLeast(1f)).coerceIn(0f, 1f)
                 translationX = swipeOffsetX.value
-                scaleX = albumScale * (1f - dragRatio * 0.05f)
-                scaleY = albumScale * (1f - dragRatio * 0.05f)
-                val p = currentSheetProgressProvider()
+                scaleX = syncedAlbumScale * (1f - dragRatio * 0.05f)
+                scaleY = syncedAlbumScale * (1f - dragRatio * 0.05f)
                 alpha = if (p < 0.9995f) 0f else 1f - (dragRatio * 0.18f)
             },
         contentAlignment = Alignment.Center

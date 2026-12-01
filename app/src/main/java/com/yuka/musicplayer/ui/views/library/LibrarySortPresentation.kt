@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.views
+package com.yuka.musicplayer.ui.views.library
 
 import androidx.compose.runtime.Immutable
 import com.yuka.musicplayer.model.ScannedMusicItem
@@ -30,26 +30,15 @@ internal sealed interface LibrarySongListEntry {
 
 internal object LibrarySortPresentation {
 
-    fun formatDurationClock(durationMs: Long): String {
-        if (durationMs <= 0L) return "0:00"
-        val totalSeconds = durationMs / 1000L
-        val hours = totalSeconds / 3600L
-        val minutes = (totalSeconds % 3600L) / 60L
-        val seconds = totalSeconds % 60L
-        return if (hours > 0L) {
-            String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
-        } else {
-            String.format(Locale.US, "%d:%02d", minutes, seconds)
-        }
-    }
+    fun formatDurationClock(durationMs: Long): String =
+        com.yuka.musicplayer.util.AudioFormatters.formatDurationClock(durationMs)
 
     fun formatGroupKey(item: ScannedMusicItem, field: SortField): String {
         return when (field) {
             SortField.TITLE -> firstAlphaHeader(item.displayTitle.ifBlank { item.title })
             SortField.ALBUM -> item.album.trim().ifBlank { "Unknown Album" }
-            SortField.ARTIST -> item.displayArtist.ifBlank { item.artist }.trim().ifBlank { "Unknown Artist" }
-            SortField.ALBUM_ARTIST -> item.albumArtist.ifBlank { item.displayArtist.ifBlank { item.artist } }
-                .trim().ifBlank { "Unknown Artist" }
+            SortField.ARTIST,
+            SortField.ALBUM_ARTIST -> item.displayArtist.ifBlank { item.artist }.trim().ifBlank { "Unknown Artist" }
             SortField.GENRE -> item.genre.trim().ifBlank { "Unknown Genre" }
             SortField.COMPOSER -> item.composer.trim().ifBlank { "Unknown Composer" }
             SortField.YEAR -> if (item.year > 0) item.year.toString() else "Unknown Year"
@@ -83,17 +72,17 @@ internal object LibrarySortPresentation {
 
     fun formatTrackSortSubtitle(item: ScannedMusicItem, field: SortField): String {
         val artist = item.displayArtist.ifBlank { item.artist }.trim()
-        val album = item.album.trim()
+        val album = item.album.trim().takeUnless {
+            it.isEmpty() || it.equals("Unknown Album", ignoreCase = true)
+        }.orEmpty()
         val fallbackSub = item.secondaryMetadata.ifBlank {
             if (artist.isNotEmpty() && album.isNotEmpty()) "$artist • $album" else artist
         }
         return when (field) {
-            SortField.TITLE, SortField.ARTIST -> fallbackSub
-            SortField.ALBUM -> listOfNotNull(album.ifEmpty { "Unknown Album" }, artist.ifEmpty { null }).joinToString(" • ")
-            SortField.ALBUM_ARTIST -> listOfNotNull(
-                item.albumArtist.ifBlank { artist }.ifEmpty { "Unknown Artist" },
-                album.ifEmpty { null }
-            ).joinToString(" • ")
+            SortField.TITLE, SortField.ARTIST, SortField.ALBUM_ARTIST -> fallbackSub
+            SortField.ALBUM -> listOfNotNull(album.ifEmpty { null }, artist.ifEmpty { null })
+                .ifEmpty { listOf("Unknown Artist") }
+                .joinToString(" • ")
             SortField.GENRE -> listOfNotNull(
                 item.genre.ifBlank { "Unknown Genre" },
                 artist.ifEmpty { null }
@@ -132,9 +121,9 @@ internal object LibrarySortPresentation {
     fun formatFastScrollLabel(item: ScannedMusicItem, field: SortField): String {
         return when (field) {
             SortField.TITLE -> firstAlphaHeader(item.displayTitle.ifBlank { item.title })
-            SortField.ARTIST -> firstAlphaHeader(item.displayArtist.ifBlank { item.artist.ifBlank { item.title } })
+            SortField.ARTIST,
+            SortField.ALBUM_ARTIST -> firstAlphaHeader(item.displayArtist.ifBlank { item.artist.ifBlank { item.title } })
             SortField.ALBUM -> firstAlphaHeader(item.album.ifBlank { item.displayTitle })
-            SortField.ALBUM_ARTIST -> firstAlphaHeader(item.albumArtist.ifBlank { item.displayArtist.ifBlank { item.displayTitle } })
             SortField.GENRE -> firstAlphaHeader(item.genre.ifBlank { item.displayTitle })
             SortField.COMPOSER -> firstAlphaHeader(item.composer.ifBlank { item.displayTitle })
             SortField.TRACK_NUMBER -> if (item.trackNumber > 0) "#${item.trackNumber}" else "#"

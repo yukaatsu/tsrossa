@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.views
+package com.yuka.musicplayer.ui.views.library
 
 import com.yuka.musicplayer.model.ScannedMusicItem
 import com.yuka.musicplayer.model.SortField
@@ -104,5 +104,28 @@ class LibrarySortPresentationTest {
 
         val uniqueKeys = entries.map { it.stableKey }.toSet()
         assertEquals(entries.size, uniqueKeys.size)
+    }
+
+    @Test
+    fun createWithPrecomputedDisplay_omitsBreadcrumbAndUnknownAlbumInSecondaryMetadata() {
+        val noAlbumItem = ScannedMusicItem.createWithPrecomputedDisplay(
+            file = File("/music/Artist/Folder/track.flac"),
+            isSupported = true,
+            formatLabel = "FLAC",
+            breadcrumb = "Artist / Folder",
+            title = "Song Name",
+            artist = "Real Artist",
+            album = "Unknown Album",
+            albumArtist = "Ignored Album Artist",
+            genre = "",
+            trackNumber = 1,
+            durationMs = 120_000L,
+            year = 2024,
+            composer = "",
+            fileSize = 1024L,
+            dateAdded = 1L,
+            dateModified = 1L
+        )
+        assertEquals("Real Artist", noAlbumItem.secondaryMetadata)
     }
 }

@@ -21,6 +21,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,8 @@ fun CyberBottomSheet(
     maxWidth: Dp = 480.dp,
     wrapHeight: Boolean = false,
     cornerRadius: Dp = OtoRadii.SheetTop,
+    externalRevealProgressProvider: (() -> Float)? = null,
+    isExternallyDragging: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val sheetId = remember { "sheet_${UUID.randomUUID()}" }
@@ -65,14 +68,36 @@ fun CyberBottomSheet(
     val progress = remember { Animatable(0f) }
     val dragOffsetAnim = remember { Animatable(0f) }
     val coroutineScope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
     val currentOnDismiss by rememberUpdatedState(onDismissRequest)
+    val currentExternalProvider by rememberUpdatedState(externalRevealProgressProvider)
+    val currentIsExternallyDragging by rememberUpdatedState(isExternallyDragging)
+    var lastExternalFraction by remember { mutableFloatStateOf(0f) }
+    var handingOffExternal by remember { mutableStateOf(false) }
 
-    LaunchedEffect(visible) {
-        if (visible) {
+    if (isExternallyDragging) {
+        handingOffExternal = true
+        lastExternalFraction = (currentExternalProvider?.invoke() ?: lastExternalFraction).coerceIn(0f, 1f)
+    }
+
+    LaunchedEffect(visible, isExternallyDragging) {
+        if (isExternallyDragging) {
+            isDismissing = false
+            isMounted = true
+            handingOffExternal = true
+            dragOffsetAnim.snapTo(0f)
+        } else if (visible) {
             isDismissing = false
             isMounted = true
             dragOffsetAnim.snapTo(0f)
-            if (progress.value < 0.01f) {
+            if (handingOffExternal) {
+                val startP = (currentExternalProvider?.invoke() ?: lastExternalFraction).coerceIn(0f, 1f)
+                if (startP > 0.001f) {
+                    progress.snapTo(startP)
+                }
+                handingOffExternal = false
+                lastExternalFraction = 0f
+            } else if (progress.value < 0.01f) {
                 progress.snapTo(0f)
             }
             progress.animateTo(
@@ -84,6 +109,14 @@ fun CyberBottomSheet(
             )
         } else {
             isDismissing = true
+            if (handingOffExternal) {
+                val startP = (currentExternalProvider?.invoke() ?: lastExternalFraction).coerceIn(0f, 1f)
+                if (startP > 0.001f) {
+                    progress.snapTo(startP)
+                }
+                handingOffExternal = false
+                lastExternalFraction = 0f
+            }
             if (progress.value > 0.01f) {
                 progress.animateTo(
                     targetValue = 0f,
@@ -99,12 +132,13 @@ fun CyberBottomSheet(
         }
     }
 
-    val isPortalActive = visible || isMounted
+    val isPortalActive = visible || isMounted || isExternallyDragging || handingOffExternal
     RegisterModalBlur(visible = visible && !isDismissing)
 
     val triggerDismiss: () -> Unit = {
         if (!isDismissing) {
             isDismissing = true
+            focusManager.clearFocus(force = true)
             coroutineScope.launch {
                 progress.animateTo(
                     0f,
@@ -196,11 +230,24 @@ fun CyberBottomSheet(
             }
         }
 
+        val resolveProgress: () -> Float = {
+            if (currentIsExternallyDragging) {
+                val ext = (currentExternalProvider?.invoke() ?: 0f).coerceIn(0f, 1f)
+                lastExternalFraction = ext
+                ext
+            } else if (handingOffExternal) {
+                (currentExternalProvider?.invoke() ?: lastExternalFraction).coerceIn(0f, 1f)
+            } else {
+                progress.value.coerceIn(0f, 1f)
+            }
+        }
+
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
+                .imePadding()
                 .drawBehind {
-                    val scrimAlpha = 0.56f * progress.value.coerceIn(0f, 1f)
+                    val scrimAlpha = 0.56f * resolveProgress()
                     if (scrimAlpha > 0.001f) {
                         drawRect(Color.Black.copy(alpha = scrimAlpha))
                     }
@@ -224,10 +271,9 @@ fun CyberBottomSheet(
                 .fillMaxWidth()
                 .then(if (maxWidth != Dp.Unspecified) Modifier.widthIn(max = maxWidth) else Modifier)
                 .statusBarsPadding()
-                .imePadding()
                 .then(heightMod)
                 .graphicsLayer {
-                    val p = progress.value.coerceIn(0f, 1f)
+                    val p = resolveProgress()
                     val sheetHeightPx = size.height.takeIf { it > 0f } ?: 1200f
                     val slideOffset = (1f - p) * sheetHeightPx
                     translationY = (slideOffset + dragOffsetAnim.value).coerceAtLeast(0f)
@@ -249,7 +295,7 @@ fun CyberBottomSheet(
                     modifier = modifier
                         .fillMaxWidth()
                         .then(if (wrapHeight) Modifier.wrapContentHeight() else Modifier.fillMaxHeight())
-                        .navigationBarsPadding()
+                        .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
                         .padding(horizontal = 20.dp, vertical = 6.dp)
                 ) {
                     // Drag Handle Pill: strictly drag-down to dismiss

@@ -1,6 +1,6 @@
 package com.yuka.musicplayer.util
 
-import com.yuka.musicplayer.utils.AppLogger
+import com.yuka.musicplayer.core.logging.AppLogger
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

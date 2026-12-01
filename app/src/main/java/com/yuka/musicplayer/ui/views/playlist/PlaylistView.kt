@@ -1,7 +1,15 @@
-package com.yuka.musicplayer.ui.views
+package com.yuka.musicplayer.ui.views.playlist
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -9,13 +17,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.padding
 import com.yuka.musicplayer.model.Playlist
 import com.yuka.musicplayer.model.RepeatMode
+import com.yuka.musicplayer.model.ScannedMusicItem
 import com.yuka.musicplayer.model.TrackInfo
+import com.yuka.musicplayer.model.ViewState
+import com.yuka.musicplayer.ui.common.StableList
+import com.yuka.musicplayer.ui.common.StableMap
+import com.yuka.musicplayer.ui.common.StableRef
+import com.yuka.musicplayer.ui.common.StableSet
+import com.yuka.musicplayer.ui.navigation.LocalActiveMainTabState
 import com.yuka.musicplayer.ui.theme.OtoMotion
-import com.yuka.musicplayer.util.FuzzySearchHelper
 import java.io.File
+import kotlin.math.roundToInt
 
 /**
  * Material 3 Glassmorphic Playlist Screen:
@@ -23,11 +37,11 @@ import java.io.File
  * - Level 2: Playlist Detail with sequential Play & random Shuffle buttons, track list, and search.
  */
 @Composable
-fun PlaylistView(
-    playlists: List<Playlist>,
+internal fun PlaylistView(
+    playlistsState: StableList<Playlist>,
     selectedPlaylistId: String,
     activePlayingPlaylistId: String?,
-    currentTrack: TrackInfo?,
+    currentTrackState: StableRef<TrackInfo?>,
     repeatMode: RepeatMode,
     priorityQueueSize: Int,
     onSelectPlaylistTab: (String) -> Unit,
@@ -45,20 +59,56 @@ fun PlaylistView(
     isPlaylistTabActive: Boolean = true,
     isNowPlayingVisible: Boolean = false,
     onTogglePinPlaylist: (Playlist) -> Unit = {},
-    scannedItemsMap: Map<String, com.yuka.musicplayer.model.ScannedMusicItem> = emptyMap(),
+    scannedItemsMapState: StableMap<String, ScannedMusicItem> = StableMap(emptyMap()),
     pendingOpenPlaylistId: String? = null,
+    playlistTabReselectNonce: Int = 0,
     onConsumedPendingOpenPlaylistId: () -> Unit = {},
     onActiveDetailPlaylistChanged: (String?) -> Unit = {},
+    isSelectionMode: Boolean = false,
+    selectedFilePathsState: StableSet<String> = StableSet(emptySet()),
+    onToggleTrackSelection: (String) -> Unit = {},
+    onSelectedFilePathsChange: (Set<String>) -> Unit = {},
+    onCloseSelection: () -> Unit = {},
+    onVisibleSelectablePathsChanged: (List<String>) -> Unit = {},
+    isSearchOpen: Boolean = false,
     topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier
 ) {
+    val playlists = playlistsState.items
+    val currentTrack = currentTrackState.value
     val focusManager = LocalFocusManager.current
+    val activeMainTab = LocalActiveMainTabState.current?.value
+    val isTabActiveNow = if (activeMainTab != null) activeMainTab == ViewState.PLAYLIST else isPlaylistTabActive
 
     // Navigation state: null = Level 1 (Cards Overview), non-null = Level 2 (Playlist Detail)
-    var activeDetailPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
-    var playlistSearchQuery by remember { mutableStateOf("") }
-    var trackSearchQuery by remember { mutableStateOf("") }
+    var activeDetailPlaylistId by rememberSaveable {
+        mutableStateOf(pendingOpenPlaylistId?.takeIf { it.isNotEmpty() })
+    }
+    var suppressNextDrilldownAnim by remember { mutableStateOf(false) }
+    var wasTabActive by remember { mutableStateOf(isTabActiveNow) }
+    var handledReselectNonce by remember { mutableIntStateOf(playlistTabReselectNonce) }
+
+    if (isTabActiveNow && !wasTabActive) {
+        suppressNextDrilldownAnim = true
+        if (!pendingOpenPlaylistId.isNullOrEmpty()) {
+            activeDetailPlaylistId = pendingOpenPlaylistId
+        } else {
+            activeDetailPlaylistId = null
+            focusManager.clearFocus()
+        }
+    }
+    wasTabActive = isTabActiveNow
+
+    LaunchedEffect(playlistTabReselectNonce) {
+        if (playlistTabReselectNonce != handledReselectNonce) {
+            handledReselectNonce = playlistTabReselectNonce
+            if (activeDetailPlaylistId != null) {
+                activeDetailPlaylistId = null
+                focusManager.clearFocus()
+            }
+        }
+    }
 
     // Synchronize if selectedPlaylistId was changed externally
     LaunchedEffect(selectedPlaylistId) {
@@ -67,10 +117,15 @@ fun PlaylistView(
         }
     }
 
+    if (!pendingOpenPlaylistId.isNullOrEmpty()) {
+        if (activeDetailPlaylistId != pendingOpenPlaylistId) {
+            suppressNextDrilldownAnim = true
+            activeDetailPlaylistId = pendingOpenPlaylistId
+        }
+    }
+
     LaunchedEffect(pendingOpenPlaylistId) {
         if (!pendingOpenPlaylistId.isNullOrEmpty()) {
-            activeDetailPlaylistId = pendingOpenPlaylistId
-            trackSearchQuery = ""
             onConsumedPendingOpenPlaylistId()
         }
     }
@@ -83,44 +138,67 @@ fun PlaylistView(
         playlists.firstOrNull { it.id == activeDetailPlaylistId }
     }
 
+    // Exit multi-select cleanly before leaving Playlist Detail on Android Back
+    PlaylistTabScopedBackHandler(
+        fallbackIsTabActive = isPlaylistTabActive,
+        enabled = !isNowPlayingVisible && isSelectionMode && activeDetailPlaylistId != null,
+        onBack = { onCloseSelection() }
+    )
+
     // Handle Android system back gesture to navigate from Detail -> Cards Overview
     // Only active when Now Playing is NOT displayed over it
-    BackHandler(enabled = isPlaylistTabActive && !isNowPlayingVisible && activeDetailPlaylistId != null) {
-        activeDetailPlaylistId = null
-        trackSearchQuery = ""
-        focusManager.clearFocus()
-    }
+    PlaylistTabScopedBackHandler(
+        fallbackIsTabActive = isPlaylistTabActive,
+        enabled = !isNowPlayingVisible && !isSelectionMode && activeDetailPlaylistId != null,
+        onBack = {
+            activeDetailPlaylistId = null
+            focusManager.clearFocus()
+        }
+    )
 
     AnimatedContent(
         targetState = currentPlaylist,
+        contentKey = { it?.id },
         transitionSpec = {
-            OtoMotion.drilldownTransition(forward = targetState != null)
+            val skipAnim = suppressNextDrilldownAnim
+            if (skipAnim) {
+                suppressNextDrilldownAnim = false
+                (EnterTransition.None togetherWith ExitTransition.None).using(null)
+            } else {
+                val forward = targetState != null
+                val transform = if (forward) {
+                    (slideInHorizontally(tween(240, easing = OtoMotion.StandardEmphasized)) { (it * 0.14f).roundToInt() } +
+                        fadeIn(tween(200, easing = OtoMotion.StandardEmphasized)))
+                        .togetherWith(
+                            slideOutHorizontally(tween(150, easing = OtoMotion.EmphasizedAccelerate)) { -(it * 0.08f).roundToInt() } +
+                                fadeOut(tween(110, easing = OtoMotion.EmphasizedAccelerate))
+                        )
+                } else {
+                    (slideInHorizontally(tween(240, easing = OtoMotion.StandardEmphasized)) { -(it * 0.08f).roundToInt() } +
+                        fadeIn(tween(200, easing = OtoMotion.StandardEmphasized)))
+                        .togetherWith(
+                            slideOutHorizontally(tween(150, easing = OtoMotion.EmphasizedAccelerate)) { (it * 0.14f).roundToInt() } +
+                                fadeOut(tween(110, easing = OtoMotion.EmphasizedAccelerate))
+                        )
+                }
+                transform.apply {
+                    targetContentZIndex = if (forward) 1f else 0f
+                }.using(null)
+            }
         },
         label = "playlistNavigationTransition",
-        modifier = modifier
-            .fillMaxSize()
-            .padding(top = topContentPadding)
+        modifier = modifier.fillMaxSize()
     ) { playlistTarget ->
         if (playlistTarget == null) {
-            val filteredPlaylists = remember(playlists, playlistSearchQuery) {
-                val baseSorted = playlists.sortedWith(
+            val sortedPlaylists = remember(playlists) {
+                playlists.sortedWith(
                     compareByDescending<Playlist> { it.isPinned }.thenBy { it.createdAt }
                 )
-                if (playlistSearchQuery.isBlank()) {
-                    baseSorted
-                } else {
-                    FuzzySearchHelper.rankItems(baseSorted, playlistSearchQuery) { playlist ->
-                        listOf(FuzzySearchHelper.WeightedField(playlist.name, weight = 1.0, allowFuzzy = true))
-                    }
-                }
             }
 
             PlaylistOverviewSection(
-                filteredPlaylists = filteredPlaylists,
-                playlistSearchQuery = playlistSearchQuery,
-                onPlaylistSearchQueryChange = { playlistSearchQuery = it },
+                playlists = sortedPlaylists,
                 activePlayingPlaylistId = activePlayingPlaylistId,
-                currentTrack = currentTrack,
                 onCreatePlaylistClick = onCreatePlaylistClick,
                 onSelectPlaylist = { id ->
                     activeDetailPlaylistId = id
@@ -129,6 +207,7 @@ fun PlaylistView(
                 onTogglePinPlaylist = onTogglePinPlaylist,
                 onRenamePlaylistClick = onRenamePlaylistClick,
                 onDeletePlaylistClick = onDeletePlaylistClick,
+                topContentPadding = topContentPadding,
                 bottomContentPadding = bottomContentPadding
             )
         } else {
@@ -138,11 +217,9 @@ fun PlaylistView(
                 currentTrack = currentTrack,
                 repeatMode = repeatMode,
                 priorityQueueSize = priorityQueueSize,
-                trackSearchQuery = trackSearchQuery,
-                onTrackSearchQueryChange = { trackSearchQuery = it },
                 onBackClick = {
+                    onCloseSelection()
                     activeDetailPlaylistId = null
-                    trackSearchQuery = ""
                     focusManager.clearFocus()
                 },
                 onClearPlaylist = onClearPlaylist,
@@ -154,9 +231,27 @@ fun PlaylistView(
                 onFileSelected = onFileSelected,
                 onFileRemoved = onFileRemoved,
                 onTrackLongPressed = onTrackLongPressed,
-                scannedItemsMap = scannedItemsMap,
+                scannedItemsMapState = scannedItemsMapState,
+                isSelectionMode = isSelectionMode,
+                selectedFilePathsState = selectedFilePathsState,
+                onToggleTrackSelection = onToggleTrackSelection,
+                onSelectedFilePathsChange = onSelectedFilePathsChange,
+                onVisibleSelectablePathsChanged = onVisibleSelectablePathsChanged,
+                isDetailActive = isTabActiveNow && !isSearchOpen,
+                topContentPadding = topContentPadding,
                 bottomContentPadding = bottomContentPadding
             )
         }
     }
+}
+
+@Composable
+private fun PlaylistTabScopedBackHandler(
+    fallbackIsTabActive: Boolean,
+    enabled: Boolean,
+    onBack: () -> Unit
+) {
+    val activeMainTab = LocalActiveMainTabState.current?.value
+    val isTabActive = if (activeMainTab != null) activeMainTab == ViewState.PLAYLIST else fallbackIsTabActive
+    BackHandler(enabled = isTabActive && enabled, onBack = onBack)
 }

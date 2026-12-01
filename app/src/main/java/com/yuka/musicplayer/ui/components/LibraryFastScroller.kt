@@ -17,7 +17,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -25,10 +24,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
 import com.yuka.musicplayer.ui.theme.OtoMotion
@@ -97,7 +94,11 @@ fun LibraryFastScroller(
             val layoutInfo = lazyListState.layoutInfo
             val visibleItems = layoutInfo.visibleItemsInfo
             val firstItemSize = visibleItems.firstOrNull()?.size ?: 0
-            val rowItemSize = visibleItems.maxOfOrNull { it.size } ?: firstItemSize
+            var rowItemSize = firstItemSize
+            for (i in visibleItems.indices) {
+                val s = visibleItems[i].size
+                if (s > rowItemSize) rowItemSize = s
+            }
             val usableViewportHeightPx = (
                 layoutInfo.viewportEndOffset -
                     layoutInfo.viewportStartOffset -
@@ -136,27 +137,34 @@ fun LibraryFastScroller(
             }
             .pointerInput(itemCount, barHeightPx) {
                 val maxScrollable = (barHeightPx - thumbHeightPx).coerceAtLeast(1f)
+                var lastScrolledIndex = -1
                 detectVerticalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
                         val p = ((offset.y - (thumbHeightPx / 2f)) / maxScrollable).coerceIn(0f, 1f)
                         dragProgress = p
                         val targetIndex = (p * (itemCount - 1)).toInt().coerceIn(0, itemCount - 1)
+                        lastScrolledIndex = targetIndex
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onScrollToIndex(targetIndex)
                     },
                     onDragEnd = {
                         isDragging = false
+                        lastScrolledIndex = -1
                     },
                     onDragCancel = {
                         isDragging = false
+                        lastScrolledIndex = -1
                     },
                     onVerticalDrag = { change, _ ->
                         change.consume()
                         val p = ((change.position.y - (thumbHeightPx / 2f)) / maxScrollable).coerceIn(0f, 1f)
                         dragProgress = p
                         val targetIndex = (p * (itemCount - 1)).toInt().coerceIn(0, itemCount - 1)
-                        onScrollToIndex(targetIndex)
+                        if (targetIndex != lastScrolledIndex) {
+                            lastScrolledIndex = targetIndex
+                            onScrollToIndex(targetIndex)
+                        }
                     }
                 )
             },

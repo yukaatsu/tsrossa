@@ -4,55 +4,40 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.palette.graphics.Palette
 import com.yuka.musicplayer.model.ScannedMusicItem
-import com.yuka.musicplayer.ui.components.LocalListScrollStateFlow
-import com.yuka.musicplayer.ui.theme.m3SurfaceContainerLow
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 object AlbumArtThumbnailCache {
+    private const val MAX_NEGATIVE_CACHE_ENTRIES = 4096
+
     private val decodeSemaphore = Semaphore(2)
+    private val diskDecodeSemaphore = Semaphore(3)
     private val maxMemory = (Runtime.getRuntime().maxMemory() / 1024).toInt()
-    // Allocate up to 48MB for in-RAM thumbnails (each 96x96 RGB_565 bitmap is only ~18KB, holding ~2,500+ tracks in RAM)
     private val cacheSize = (maxMemory / 8).coerceIn(16 * 1024, 48 * 1024)
 
-    // Direct lock-free ImageBitmap RAM map for zero-latency LazyColumn scrolling
     private val ramImageBitmapMap = ConcurrentHashMap<String, ImageBitmap>(512)
-    private val directPathColorMap = ConcurrentHashMap<String, Color>(1024)
-    private val directPathBlurredBackdropMap = ConcurrentHashMap<String, ImageBitmap>(512)
-    private val negativeCache = ConcurrentHashMap<String, Boolean>(1024)
-    private val fileKeyCache = ConcurrentHashMap<String, String>(1024)
+    private val cardRamImageBitmapMap = ConcurrentHashMap<String, ImageBitmap>(128)
+    private val negativeCache = ConcurrentHashMap<String, Boolean>(512)
+    private val inFlightLoads = ConcurrentHashMap<String, CompletableDeferred<Bitmap?>>()
+    private val fileKeyCache = BoundedLruCache<String, String>(2048)
 
-    private class BitmapLruCache(private val maxKb: Int) {
+    private class BitmapLruCache(
+        private val maxKb: Int,
+        private val companionMap: ConcurrentHashMap<String, ImageBitmap>
+    ) {
         private var currentKb = 0
         private val map = LinkedHashMap<String, Bitmap>(128, 0.75f, true)
 
@@ -71,7 +56,7 @@ object AlbumArtThumbnailCache {
             while (currentKb > maxKb && it.hasNext()) {
                 val entry = it.next()
                 currentKb -= try { entry.value.byteCount / 1024 } catch (_: Throwable) { 18 }
-                ramImageBitmapMap.remove(entry.key)
+                companionMap.remove(entry.key)
                 it.remove()
             }
         }
@@ -79,26 +64,13 @@ object AlbumArtThumbnailCache {
         @Synchronized
         fun evictAll() {
             map.clear()
-            ramImageBitmapMap.clear()
+            companionMap.clear()
             currentKb = 0
         }
     }
 
-    private class SimpleLruCache<K, V>(private val maxEntries: Int) {
-        private val map = object : LinkedHashMap<K, V>(maxEntries, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean {
-                return size > maxEntries
-            }
-        }
-        @Synchronized fun get(key: K): V? = map[key]
-        @Synchronized fun put(key: K, value: V) { map[key] = value }
-        @Synchronized fun evictAll() { map.clear() }
-    }
-
-    private val lruCache = BitmapLruCache(cacheSize)
-    private val colorCache = SimpleLruCache<String, Color>(1024)
-    private val directPathHeroCoverMap = SimpleLruCache<String, ImageBitmap>(8)
-    private val directPathHeroBitmapMap = SimpleLruCache<String, Bitmap>(8)
+    private val lruCache = BitmapLruCache(cacheSize, ramImageBitmapMap)
+    private val cardLruCache = BitmapLruCache((cacheSize / 2).coerceIn(8 * 1024, 24 * 1024), cardRamImageBitmapMap)
 
     @Volatile
     private var diskCacheDir: File? = null
@@ -124,146 +96,68 @@ object AlbumArtThumbnailCache {
         return ramImageBitmapMap[filePath]
     }
 
-    fun isKnownMissingArt(filePath: String): Boolean = negativeCache[filePath] == true
+    fun getCardImageBitmap(filePath: String): ImageBitmap? {
+        if (filePath.isEmpty()) return null
+        return cardRamImageBitmapMap[filePath]
+    }
+
+    fun isKnownMissingArt(filePath: String): Boolean =
+        filePath.isNotEmpty() && negativeCache[filePath] == true
+
+    private fun markMissingArt(filePath: String) {
+        if (filePath.isEmpty()) return
+        if (negativeCache.size >= MAX_NEGATIVE_CACHE_ENTRIES) {
+            negativeCache.clear()
+        }
+        negativeCache[filePath] = true
+    }
 
     fun put(filePath: String, bitmap: Bitmap) {
+        negativeCache.remove(filePath)
         lruCache.put(filePath, bitmap)
         ramImageBitmapMap[filePath] = bitmap.asImageBitmap()
     }
 
-    fun getBlurredBackdropImageBitmap(filePath: String): ImageBitmap? {
-        if (filePath.isEmpty()) return null
-        return directPathBlurredBackdropMap[filePath]
-    }
+    fun getBlurredBackdropImageBitmap(filePath: String): ImageBitmap? =
+        TrackBackdropAndHeroCache.getBlurredBackdropImageBitmap(filePath)
 
-    fun putBlurredBackdrop(filePath: String, blurredBitmap: Bitmap?) {
-        if (filePath.isEmpty() || blurredBitmap == null) return
-        directPathBlurredBackdropMap[filePath] = blurredBitmap.asImageBitmap()
-    }
+    fun putBlurredBackdrop(filePath: String, blurredBitmap: Bitmap?) =
+        TrackBackdropAndHeroCache.putBlurredBackdrop(filePath, blurredBitmap)
 
-    fun getHeroCoverBitmap(filePath: String): Bitmap? {
-        if (filePath.isEmpty()) return null
-        return directPathHeroBitmapMap.get(filePath)
-    }
+    fun getHeroCoverBitmap(filePath: String): Bitmap? =
+        TrackBackdropAndHeroCache.getHeroCoverBitmap(filePath)
 
-    fun getHeroCoverImageBitmap(filePath: String): ImageBitmap? {
-        if (filePath.isEmpty()) return null
-        return directPathHeroCoverMap.get(filePath)
-    }
+    fun getHeroCoverImageBitmap(filePath: String): ImageBitmap? =
+        TrackBackdropAndHeroCache.getHeroCoverImageBitmap(filePath)
 
-    fun putHeroCover(filePath: String, bitmap: Bitmap?) {
-        if (filePath.isEmpty() || bitmap == null) return
-        directPathHeroBitmapMap.put(filePath, bitmap)
-        directPathHeroCoverMap.put(filePath, bitmap.asImageBitmap())
-    }
+    fun putHeroCover(filePath: String, bitmap: Bitmap?) =
+        TrackBackdropAndHeroCache.putHeroCover(filePath, bitmap)
 
-    /**
-     * Non-blocking RAM-only dominant color lookup for main-thread playback transitions.
-     * Never performs disk I/O or file.exists() checks on the UI thread.
-     */
-    fun getCachedDominantColorFromRam(filePath: String, lastModified: Long = 0L): Color? {
-        if (filePath.isEmpty()) return null
-        directPathColorMap[filePath]?.let { if (it.alpha > 0.5f) return it }
-        if (lastModified > 0L) {
-            val key = fileKeyCache["$filePath:$lastModified"]
-            if (key != null) {
-                synchronized(colorCache) {
-                    val ramColor = colorCache.get(key)
-                    if (ramColor != null && ramColor.alpha > 0.5f) {
-                        directPathColorMap[filePath] = ramColor
-                        return ramColor
-                    }
-                }
-            }
-        }
-        return null
-    }
+    fun getCachedDominantColorFromRam(filePath: String, lastModified: Long = 0L): Color? =
+        TrackDominantColorCache.getCachedDominantColorFromRam(filePath, lastModified)
 
-    fun getCachedDominantColor(filePath: String, lastModified: Long): Color? {
-        directPathColorMap[filePath]?.let { if (it.alpha > 0.5f) return it }
-        val key = cacheKey(filePath, lastModified)
-        synchronized(colorCache) {
-            val ramColor = colorCache.get(key)
-            if (ramColor != null && ramColor.alpha > 0.5f) {
-                directPathColorMap[filePath] = ramColor
-                return ramColor
-            }
-        }
-        val dir = diskCacheDir ?: return null
-        val colorFile = File(dir, "${key}_color_v4.txt")
-        if (colorFile.exists()) {
-            try {
-                val hex = colorFile.readText().trim()
-                if (hex.equals("#00000000", ignoreCase = true) || hex.equals("#000000", ignoreCase = true)) {
-                    colorFile.delete()
-                    return null
-                }
-                val parsed = Color(android.graphics.Color.parseColor(hex))
-                if (parsed.alpha < 0.5f) {
-                    colorFile.delete()
-                    return null
-                }
-                synchronized(colorCache) {
-                    colorCache.put(key, parsed)
-                }
-                directPathColorMap[filePath] = parsed
-                return parsed
-            } catch (_: Throwable) {
-                colorFile.delete()
-            }
-        }
-        return null
-    }
+    fun getCachedDominantColor(filePath: String, lastModified: Long): Color? =
+        TrackDominantColorCache.getCachedDominantColor(filePath, lastModified, diskCacheDir)
 
-    fun putCachedDominantColor(filePath: String, lastModified: Long, color: Color) {
-        if (color.alpha < 0.5f) return
-        directPathColorMap[filePath] = color
-        val key = cacheKey(filePath, lastModified)
-        synchronized(colorCache) {
-            colorCache.put(key, color)
-        }
-        val dir = diskCacheDir ?: return
-        try {
-            val colorFile = File(dir, "${key}_color_v4.txt")
-            val hex = String.format("#%08X", color.toArgb())
-            colorFile.writeText(hex)
-        } catch (_: Throwable) {}
-    }
+    fun putCachedDominantColor(filePath: String, lastModified: Long, color: Color) =
+        TrackDominantColorCache.putCachedDominantColor(filePath, lastModified, color, diskCacheDir)
 
-    private fun ensureColorAndBlurredBackdropCached(filePath: String, lastMod: Long, thumbnailBitmap: Bitmap) {
-        if (!directPathBlurredBackdropMap.containsKey(filePath)) {
-            runCatching {
-                val blurred = WallpaperBlurHelper.createBlurredArtworkBackdrop(thumbnailBitmap)
-                directPathBlurredBackdropMap[filePath] = blurred.asImageBitmap()
-            }
-        }
-        if (!directPathColorMap.containsKey(filePath)) {
-            val diskOrRamColor = getCachedDominantColor(filePath, lastMod)
-            if (diskOrRamColor != null) {
-                directPathColorMap[filePath] = diskOrRamColor
-            } else {
-                runCatching {
-                    val palette = Palette.from(thumbnailBitmap)
-                        .maximumColorCount(24)
-                        .clearFilters()
-                        .generate()
-                    val swatches = palette.swatches.map {
-                        ColorContrastHelper.SwatchData(it.rgb, it.population)
-                    }
-                    if (swatches.isNotEmpty()) {
-                        val dominant = ColorContrastHelper.selectDominantSwatchColor(swatches)
-                        putCachedDominantColor(filePath, lastMod, dominant)
-                    }
-                }
-            }
-        }
-    }
+    fun getCachedAccentTriadFromRam(filePath: String, lastModified: Long = 0L): ArtworkSwatchSelector.SwatchTriad? =
+        TrackDominantColorCache.getCachedAccentTriadFromRam(filePath, lastModified)
+
+    fun getCachedAccentTriad(filePath: String, lastModified: Long): ArtworkSwatchSelector.SwatchTriad? =
+        TrackDominantColorCache.getCachedAccentTriad(filePath, lastModified, diskCacheDir)
+
+    fun putCachedAccentTriad(filePath: String, lastModified: Long, triad: ArtworkSwatchSelector.SwatchTriad) =
+        TrackDominantColorCache.putCachedAccentTriad(filePath, lastModified, triad, diskCacheDir)
+
+    internal fun getCachedKeyIfPresent(memoryKey: String): String? = fileKeyCache.get(memoryKey)
 
     private val hexDigits = "0123456789abcdef".toCharArray()
 
     fun cacheKey(filePath: String, lastModified: Long): String {
         val memoryKey = "$filePath:$lastModified"
-        fileKeyCache[memoryKey]?.let { return it }
+        fileKeyCache.get(memoryKey)?.let { return it }
         val computed = try {
             val md = MessageDigest.getInstance("MD5")
             val digest = md.digest(memoryKey.toByteArray(Charsets.UTF_8))
@@ -278,48 +172,84 @@ object AlbumArtThumbnailCache {
             (memoryKey.hashCode().toLong() and 0xFFFFFFFFL).toString(16)
         }
         if (lastModified > 0L) {
-            fileKeyCache[memoryKey] = computed
+            fileKeyCache.put(memoryKey, computed)
         }
         return computed
     }
 
-    /**
-     * On-demand pre-extraction for the actively playing track and the prepared next track ONLY.
-     * Never called during LazyColumn scrolling.
-     */
-    suspend fun prepareTrackVisuals(filePath: String, knownLastModified: Long = 0L): ImageBitmap? = withContext(Dispatchers.IO) {
-        if (filePath.isEmpty() || negativeCache[filePath] == true) return@withContext null
-        directPathBlurredBackdropMap[filePath]?.let { existing ->
-            if (directPathColorMap.containsKey(filePath)) return@withContext existing
-        }
-        val thumb = loadThumbnail(filePath, targetSizePx = 96, knownLastModified = knownLastModified) ?: return@withContext null
-        val lastMod = if (knownLastModified > 0L) knownLastModified else runCatching { File(filePath).lastModified() }.getOrDefault(0L)
-        ensureColorAndBlurredBackdropCached(filePath, lastMod, thumb)
-        return@withContext directPathBlurredBackdropMap[filePath]
-    }
+    suspend fun prepareTrackVisuals(filePath: String, knownLastModified: Long = 0L): ImageBitmap? =
+        TrackBackdropAndHeroCache.prepareTrackVisuals(filePath, knownLastModified, diskCacheDir)
 
-    /**
-     * Pre-warms thumbnails into RAM in the background so scrolling through the Library
-     * reads directly from [ramImageBitmapMap] with zero disk I/O or recomposition stutter.
-     * Throttled with micro-delays to eliminate GC AllocSpace spikes during startup/scrolling.
-     */
     suspend fun prewarmLibraryThumbnails(items: List<ScannedMusicItem>) = withContext(Dispatchers.IO) {
-        kotlinx.coroutines.delay(1200)
+        delay(1200)
+        var coldDecodeCount = 0
         var prewarmedCount = 0
         for (item in items) {
             if (!item.isSupported) continue
             val path = item.filePath.ifEmpty { item.file.absolutePath }
-            if (ramImageBitmapMap.containsKey(path) || negativeCache.containsKey(path)) continue
-            if (item.dateModified > 0L) {
-                cacheKey(path, item.dateModified)
-            }
+            if (ramImageBitmapMap.containsKey(path) || negativeCache[path] == true) continue
+            val key = if (item.dateModified > 0L) cacheKey(path, item.dateModified) else null
+            val dir = diskCacheDir
+            val hasDiskHit = dir != null && key != null && File(dir, "${key}_thumb_96.jpg").exists()
+            if (!hasDiskHit && coldDecodeCount >= 16) continue
             loadThumbnail(path, targetSizePx = 96, knownLastModified = item.dateModified)
+            if (!hasDiskHit) coldDecodeCount++
             prewarmedCount++
-            if (prewarmedCount % 2 == 0) {
-                kotlinx.coroutines.yield()
-                kotlinx.coroutines.delay(24) // Yield thread so young generation GC stays silent during startup
+            if (prewarmedCount % 3 == 0) {
+                yield()
+                delay(20)
             }
-            if (prewarmedCount >= 16) break // Prewarm initial visible viewport only; rest load lazily on idle
+            if (prewarmedCount >= 36) break
+        }
+    }
+
+    suspend fun loadBackdropSourceBitmap(
+        filePath: String,
+        targetSizePx: Int = 256
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        if (filePath.isEmpty() || negativeCache[filePath] == true) return@withContext null
+        decodeSemaphore.withPermit {
+            var retriever: MediaMetadataRetriever? = null
+            try {
+                retriever = MediaMetadataRetriever()
+                retriever.setDataSource(filePath)
+                val picture = retriever.embeddedPicture
+                if (picture == null || picture.isEmpty() || picture.size > 16 * 1024 * 1024) {
+                    markMissingArt(filePath)
+                    return@withPermit null
+                }
+
+                val bounds = BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                }
+                BitmapFactory.decodeByteArray(picture, 0, picture.size, bounds)
+
+                var sampleSize = 1
+                val (width, height) = bounds.outWidth to bounds.outHeight
+                if (width > targetSizePx || height > targetSizePx) {
+                    val halfWidth = width / 2
+                    val halfHeight = height / 2
+                    while ((halfWidth / sampleSize) >= targetSizePx && (halfHeight / sampleSize) >= targetSizePx) {
+                        sampleSize *= 2
+                    }
+                }
+
+                val opts = BitmapFactory.Options().apply {
+                    inJustDecodeBounds = false
+                    inSampleSize = sampleSize.coerceAtLeast(1)
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+
+                val decodedRaw = BitmapFactory.decodeByteArray(picture, 0, picture.size, opts)
+                    ?: return@withPermit null
+                downscaleThumbnailToBounds(decodedRaw, targetSizePx)
+            } catch (_: Throwable) {
+                null
+            } finally {
+                try {
+                    retriever?.release()
+                } catch (_: Throwable) {}
+            }
         }
     }
 
@@ -337,43 +267,123 @@ object AlbumArtThumbnailCache {
             return@withContext bmp
         }
 
+        val ownDeferred = CompletableDeferred<Bitmap?>()
+        val inflightKey = if (targetSizePx >= 200) "$filePath#card_$targetSizePx" else filePath
+        val existingDeferred = inFlightLoads.putIfAbsent(inflightKey, ownDeferred)
+        if (existingDeferred != null) {
+            return@withContext existingDeferred.await()
+        }
+
+        var loadedResult: Bitmap? = null
+        try {
+            loadedResult = performLoadThumbnail(filePath, targetSizePx, knownLastModified)
+            return@withContext loadedResult
+        } finally {
+            inFlightLoads.remove(inflightKey, ownDeferred)
+            if (!ownDeferred.isCompleted) {
+                ownDeferred.complete(loadedResult)
+            }
+        }
+    }
+
+    suspend fun loadCardThumbnail(
+        filePath: String,
+        targetSizePx: Int = 288,
+        knownLastModified: Long = 0L
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        if (filePath.isEmpty()) return@withContext null
+        if (negativeCache[filePath] == true) return@withContext null
+        cardLruCache.get(filePath)?.let { bmp ->
+            if (!cardRamImageBitmapMap.containsKey(filePath)) {
+                cardRamImageBitmapMap[filePath] = bmp.asImageBitmap()
+            }
+            return@withContext bmp
+        }
+
+        val ownDeferred = CompletableDeferred<Bitmap?>()
+        val inflightKey = "$filePath#card_$targetSizePx"
+        val existingDeferred = inFlightLoads.putIfAbsent(inflightKey, ownDeferred)
+        if (existingDeferred != null) {
+            return@withContext existingDeferred.await()
+        }
+
+        var loadedResult: Bitmap? = null
+        try {
+            loadedResult = performLoadThumbnail(
+                filePath = filePath,
+                targetSizePx = targetSizePx,
+                knownLastModified = knownLastModified,
+                isHighResCard = true
+            )
+            return@withContext loadedResult
+        } finally {
+            inFlightLoads.remove(inflightKey, ownDeferred)
+            if (!ownDeferred.isCompleted) {
+                ownDeferred.complete(loadedResult)
+            }
+        }
+    }
+
+    private suspend fun performLoadThumbnail(
+        filePath: String,
+        targetSizePx: Int,
+        knownLastModified: Long,
+        isHighResCard: Boolean = targetSizePx >= 200
+    ): Bitmap? {
+        val targetLru = if (isHighResCard) cardLruCache else lruCache
+        val targetRamMap = if (isHighResCard) cardRamImageBitmapMap else ramImageBitmapMap
+        val diskSuffix = if (isHighResCard) "card_288.jpg" else "thumb_96.jpg"
+        val diskTmpSuffix = if (isHighResCard) "card_288.tmp" else "thumb_96.tmp"
+
+        targetLru.get(filePath)?.let { bmp ->
+            if (!targetRamMap.containsKey(filePath)) {
+                targetRamMap[filePath] = bmp.asImageBitmap()
+            }
+            return bmp
+        }
+
         val dir = diskCacheDir
         val lastMod = if (knownLastModified > 0L) knownLastModified else {
             val f = File(filePath)
             if (!f.exists()) {
-                negativeCache[filePath] = true
-                return@withContext null
+                markMissingArt(filePath)
+                return null
             }
             f.lastModified()
         }
         val key = cacheKey(filePath, lastMod)
 
-        // 1. Check persistent disk cache first (very fast, no MediaMetadataRetriever needed)
         if (dir != null) {
-            val noArtMarker = File(dir, "${key}.noart")
-            if (noArtMarker.exists()) {
-                negativeCache[filePath] = true
-                return@withContext null
-            }
+            val diskDecoded = diskDecodeSemaphore.withPermit {
+                val noArtMarker = File(dir, "${key}.noart")
+                if (noArtMarker.exists()) {
+                    markMissingArt(filePath)
+                    return@withPermit null to true
+                }
 
-            val diskThumb = File(dir, "${key}_thumb_96.jpg")
-            if (diskThumb.exists() && diskThumb.length() > 0) {
-                try {
-                    val opts = BitmapFactory.Options().apply {
-                        inPreferredConfig = Bitmap.Config.RGB_565
-                    }
-                    val decoded = BitmapFactory.decodeFile(diskThumb.absolutePath, opts)
-                    if (decoded != null) {
-                        put(filePath, decoded)
-                        return@withContext decoded
-                    }
-                } catch (_: Throwable) {}
+                val diskThumb = File(dir, "${key}_$diskSuffix")
+                if (diskThumb.exists() && diskThumb.length() > 0) {
+                    try {
+                        val opts = BitmapFactory.Options().apply {
+                            inPreferredConfig = if (isHighResCard) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
+                        }
+                        val decoded = BitmapFactory.decodeFile(diskThumb.absolutePath, opts)
+                        if (decoded != null) {
+                            targetLru.put(filePath, decoded)
+                            targetRamMap[filePath] = decoded.asImageBitmap()
+                            return@withPermit decoded to true
+                        }
+                    } catch (_: Throwable) {}
+                }
+                null to false
+            }
+            if (diskDecoded.second) {
+                return diskDecoded.first
             }
         }
 
-        // 2. Cache miss: extract embedded picture with bounded concurrency
-        decodeSemaphore.withPermit {
-            lruCache.get(filePath)?.let { return@withContext it }
+        return decodeSemaphore.withPermit {
+            targetLru.get(filePath)?.let { return@withPermit it }
 
             var retriever: MediaMetadataRetriever? = null
             try {
@@ -381,11 +391,11 @@ object AlbumArtThumbnailCache {
                 retriever.setDataSource(filePath)
                 val picture = retriever.embeddedPicture
                 if (picture == null || picture.isEmpty() || picture.size > 16 * 1024 * 1024) {
-                    negativeCache[filePath] = true
+                    markMissingArt(filePath)
                     if (dir != null) {
                         try { File(dir, "${key}.noart").createNewFile() } catch (_: Throwable) {}
                     }
-                    return@withContext null
+                    return@withPermit null
                 }
 
                 val options = BitmapFactory.Options().apply {
@@ -405,27 +415,29 @@ object AlbumArtThumbnailCache {
 
                 options.inJustDecodeBounds = false
                 options.inSampleSize = sampleSize.coerceAtLeast(1)
-                options.inPreferredConfig = Bitmap.Config.RGB_565
+                options.inPreferredConfig = if (isHighResCard) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
 
-                val decoded = BitmapFactory.decodeByteArray(picture, 0, picture.size, options)
-                if (decoded != null) {
-                    put(filePath, decoded)
+                val decodedRaw = BitmapFactory.decodeByteArray(picture, 0, picture.size, options)
+                if (decodedRaw != null) {
+                    val decoded = downscaleThumbnailToBounds(decodedRaw, targetSizePx)
+                    targetLru.put(filePath, decoded)
+                    targetRamMap[filePath] = decoded.asImageBitmap()
                     if (dir != null) {
                         try {
-                            val tmp = File(dir, "${key}_thumb_96.tmp")
+                            val tmp = File(dir, "${key}_$diskTmpSuffix")
                             FileOutputStream(tmp).use { fos ->
-                                decoded.compress(Bitmap.CompressFormat.JPEG, 85, fos)
+                                decoded.compress(Bitmap.CompressFormat.JPEG, if (isHighResCard) 92 else 85, fos)
                             }
-                            tmp.renameTo(File(dir, "${key}_thumb_96.jpg"))
+                            tmp.renameTo(File(dir, "${key}_$diskSuffix"))
                         } catch (_: Throwable) {}
                     }
-                    return@withContext decoded
+                    decoded
                 } else {
-                    negativeCache[filePath] = true
-                    return@withContext null
+                    markMissingArt(filePath)
+                    null
                 }
             } catch (_: Throwable) {
-                negativeCache[filePath] = true
+                markMissingArt(filePath)
                 null
             } finally {
                 try {
@@ -437,85 +449,35 @@ object AlbumArtThumbnailCache {
 
     fun clearCache() {
         lruCache.evictAll()
-        directPathColorMap.clear()
-        directPathBlurredBackdropMap.clear()
-        directPathHeroCoverMap.evictAll()
-        directPathHeroBitmapMap.evictAll()
+        cardLruCache.evictAll()
+        TrackDominantColorCache.clear()
+        TrackBackdropAndHeroCache.clear()
         negativeCache.clear()
-        fileKeyCache.clear()
-        synchronized(colorCache) { colorCache.evictAll() }
+        inFlightLoads.clear()
+        fileKeyCache.evictAll()
         diskCacheDir?.let { dir ->
             try {
                 dir.listFiles()?.forEach { it.delete() }
             } catch (_: Throwable) {}
         }
     }
-}
 
-private val DefaultThumbnailShape12 = RoundedCornerShape(12.dp)
-
-@Composable
-fun TrackAlbumThumbnail(
-    filePath: String,
-    isCurrentTrack: Boolean,
-    @Suppress("UNUSED_PARAMETER") currentTrackArt: Bitmap? = null,
-    knownLastModified: Long = 0L,
-    modifier: Modifier = Modifier,
-    cornerRadius: Dp = 12.dp,
-    containerColor: Color = m3SurfaceContainerLow(),
-    fallback: @Composable () -> Unit
-) {
-    val initialImage = remember(filePath) { AlbumArtThumbnailCache.getImageBitmap(filePath) }
-    var imageBitmap by remember(filePath) { mutableStateOf(initialImage) }
-    val scrollStateFlow = LocalListScrollStateFlow.current
-
-    if (imageBitmap == null && filePath.isNotEmpty() && !AlbumArtThumbnailCache.isKnownMissingArt(filePath)) {
-        LaunchedEffect(filePath) {
-            if (scrollStateFlow.value) {
-                scrollStateFlow.first { !it }
-                kotlinx.coroutines.delay(20)
-            } else {
-                kotlinx.coroutines.delay(16)
-            }
-            val bmp = AlbumArtThumbnailCache.loadThumbnail(
-                filePath = filePath,
-                targetSizePx = 96,
-                knownLastModified = knownLastModified
-            )
-            if (bmp != null) {
-                imageBitmap = AlbumArtThumbnailCache.getImageBitmap(filePath) ?: bmp.asImageBitmap()
-            }
+    private fun downscaleThumbnailToBounds(source: Bitmap, maxDimPx: Int): Bitmap {
+        val w = source.width
+        val h = source.height
+        val safeMax = maxDimPx.coerceAtLeast(1)
+        if (w <= safeMax && h <= safeMax) return source
+        val scale = safeMax.toFloat() / maxOf(w, h).toFloat()
+        val dstW = (w * scale).toInt().coerceAtLeast(1)
+        val dstH = (h * scale).toInt().coerceAtLeast(1)
+        val scaled = try {
+            Bitmap.createScaledBitmap(source, dstW, dstH, true)
+        } catch (_: Throwable) {
+            return source
         }
-    }
-
-    val clipShape = if (cornerRadius == 12.dp) DefaultThumbnailShape12 else remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
-
-    Box(
-        modifier = modifier
-            .clip(clipShape)
-            .background(containerColor),
-        contentAlignment = Alignment.Center
-    ) {
-        val activeImg = imageBitmap
-        if (activeImg != null) {
-            Image(
-                bitmap = activeImg,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-            if (isCurrentTrack) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.40f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    fallback()
-                }
-            }
-        } else {
-            fallback()
+        if (scaled !== source) {
+            try { source.recycle() } catch (_: Throwable) {}
         }
+        return scaled
     }
 }

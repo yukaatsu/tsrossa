@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.util
+package com.yuka.musicplayer.util.scanner
 
 import com.yuka.musicplayer.model.FolderBrowserSlice
 import com.yuka.musicplayer.model.FolderSortField

@@ -8,6 +8,9 @@ AUDIT-PLANNING/
 AUDIT-ANALISA/
 PLANNING-EKSEKUSI/
 JFline/
+zzzpromp/
+audit_final/
+planning_final/
 changlogs.md
 CHANGELOG.md
 feature-del-req.md
@@ -15,8 +18,15 @@ list.md
 test-bug.md
 bug-note*.md
 bug-newfeature-delfeature*.md
+buglist-*.md
+promp_*.md
+panduan_audit_*.md
 *.tmp
 *.bak
+*.orig
+*.rej
+*.swp
+*~
 
 # ==========================================
 # Reverse Engineering, Tool AI & Graphify Cache
@@ -26,6 +36,13 @@ graphify-out/
 .superpowers/
 .claude/
 .gemini/
+.agents/
+.codex/
+.opencode/
+.cursor/
+.windsurf/
+.antigravity/
+.mcp.json
 rea-out/
 apktool-out/
 jadx-out/
@@ -44,6 +61,7 @@ google-services.json
 *.jks
 *.p12
 *.pem
+*.key
 
 # ==========================================
 # Paket Android, Biner & Build Artifacts
@@ -96,6 +114,14 @@ CMakeLists.txt.user
 *.log
 hs_err_pid*.log
 replay_pid*.log
+
+# ==========================================
+# Python / Tooling Cache
+# ==========================================
+__pycache__/
+*.py[cod]
+.venv/
+venv/
 
 # ==========================================
 # Sampah Sistem Operasi

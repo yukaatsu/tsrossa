@@ -1,5 +1,7 @@
 package com.yuka.musicplayer.util
 
+import com.yuka.musicplayer.model.LyricLine
+import com.yuka.musicplayer.model.VoiceType
 import org.junit.Assert.*
 import org.junit.Test
 

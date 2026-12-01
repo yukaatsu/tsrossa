@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.components
+package com.yuka.musicplayer.ui.components.nav
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

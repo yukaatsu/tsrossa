@@ -8,12 +8,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yuka.musicplayer.ui.components.TactileBox
+import com.yuka.musicplayer.ui.components.glyphs.TactileBox
 import com.yuka.musicplayer.ui.dialogs.PermissionStatusRow
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont
@@ -76,11 +75,11 @@ fun PermissionsSettingsSection(
         TactileBox(
             onClick = onOpenPermissionDialog,
             pressedScale = 0.95f,
+            contentPadding = PaddingValues(vertical = 11.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(50))
                 .background(accent.copy(alpha = 0.16f))
-                .padding(vertical = 11.dp)
         ) {
             Text(
                 text = "Launch Permission Setup Wizard",

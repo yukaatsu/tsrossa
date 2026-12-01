@@ -8,8 +8,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.ui.components.CyberBottomSheet
-import com.yuka.musicplayer.ui.components.GlyphEqualizer
-import com.yuka.musicplayer.ui.components.GlyphUsbDac
+import com.yuka.musicplayer.ui.components.glyphs.GlyphEqualizer
+import com.yuka.musicplayer.ui.components.glyphs.GlyphUsbDac
 import com.yuka.musicplayer.ui.components.OtoDialogScaffold
 import com.yuka.musicplayer.ui.theme.LocalAccentColor
 import com.yuka.musicplayer.ui.theme.ModernSansFont

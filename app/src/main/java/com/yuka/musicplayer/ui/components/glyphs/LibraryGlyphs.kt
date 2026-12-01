@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.components
+package com.yuka.musicplayer.ui.components.glyphs
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -132,9 +132,14 @@ fun GlyphLibrary(color: Color, modifier: Modifier = Modifier.size(20.dp), filled
 }
 
 @Composable
-fun GlyphPlaylists(color: Color, modifier: Modifier = Modifier.size(20.dp)) {
+fun GlyphPlaylists(color: Color, modifier: Modifier = Modifier.size(20.dp), filled: Boolean = false) {
+    val path = if (filled) {
+        "M4 16q-.425 0-.712-.288T3 15t.288-.712T4 14h6q.425 0 .713.288T11 15t-.288.713T10 16zm0-4q-.425 0-.712-.288T3 11t.288-.712T4 10h10q.425 0 .713.288T15 11t-.288.713T14 12zm0-4q-.425 0-.712-.288T3 7t.288-.712T4 6h10q.425 0 .713.288T15 7t-.288.713T14 8zm11.2 12.6V13.4q0-.425.35-.65t.725-.025l5.1 3.4q.375.25.375.775t-.375.775l-5.1 3.4q-.375.2-.725-.025t-.35-.65z"
+    } else {
+        "M4 16q-.425 0-.712-.288T3 15t.288-.712T4 14h6q.425 0 .713.288T11 15t-.288.713T10 16zm0-4q-.425 0-.712-.288T3 11t.288-.712T4 10h10q.425 0 .713.288T15 11t-.288.713T14 12zm0-4q-.425 0-.712-.288T3 7t.288-.712T4 6h10q.425 0 .713.288T15 7t-.288.713T14 8zm12.775 12.475q-.125.075-.25.075t-.25-.05t-.2-.162t-.075-.263v-6.15q0-.15.075-.262t.2-.163t.25-.05t.25.075l4.6 3.05q.125.075.175.188t.05.237t-.05.238t-.175.187z"
+    }
     MaterialRoundedIconCanvas(
-        svgPathData = "M4 16q-.425 0-.712-.288T3 15t.288-.712T4 14h6q.425 0 .713.288T11 15t-.288.713T10 16zm0-4q-.425 0-.712-.288T3 11t.288-.712T4 10h10q.425 0 .713.288T15 11t-.288.713T14 12zm0-4q-.425 0-.712-.288T3 7t.288-.712T4 6h10q.425 0 .713.288T15 7t-.288.713T14 8zm12.775 12.475q-.125.075-.25.075t-.25-.05t-.2-.162t-.075-.263v-6.15q0-.15.075-.262t.2-.163t.25-.05t.25.075l4.6 3.05q.125.075.175.188t.05.237t-.05.238t-.175.187z",
+        svgPathData = path,
         color = color,
         contentDescription = "Playlists",
         modifier = modifier

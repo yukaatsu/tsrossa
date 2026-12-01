@@ -33,6 +33,10 @@ import com.yuka.musicplayer.ui.theme.TerminalGreen
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
 import com.yuka.musicplayer.ui.theme.m3SubtleFill
+import com.yuka.musicplayer.ui.components.glyphs.GlyphAudioCodecBadge
+import com.yuka.musicplayer.ui.components.glyphs.GlyphHiResLosslessBadge
+import com.yuka.musicplayer.ui.components.glyphs.GlyphLosslessBadge
+import com.yuka.musicplayer.ui.components.glyphs.TactileBox
 
 /**
  * Shared semantic accent color resolver for Signal Path states.

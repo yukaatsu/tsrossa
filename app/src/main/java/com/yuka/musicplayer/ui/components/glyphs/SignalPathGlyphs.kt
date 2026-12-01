@@ -1,4 +1,4 @@
-package com.yuka.musicplayer.ui.components
+package com.yuka.musicplayer.ui.components.glyphs
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable

@@ -75,13 +75,12 @@ fun ModalBlurContainer(
         }
     }
 
-    val isBlurred = !suppressBlur &&
-        modalBlurEnabled &&
-        modalBlurCount.intValue > 0 &&
-        cachedBlurEffect != null
-
     Box(
         modifier = modifier.graphicsLayer {
+            val isBlurred = !suppressBlur &&
+                modalBlurEnabled &&
+                modalBlurCount.intValue > 0 &&
+                cachedBlurEffect != null
             renderEffect = if (isBlurred) cachedBlurEffect else null
         },
         content = content

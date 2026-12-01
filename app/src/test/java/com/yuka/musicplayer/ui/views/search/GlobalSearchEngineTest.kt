@@ -3,6 +3,7 @@ package com.yuka.musicplayer.ui.views.search
 import com.yuka.musicplayer.model.Playlist
 import com.yuka.musicplayer.model.ScannedMusicItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -67,11 +68,13 @@ class GlobalSearchEngineTest {
     }
 
     @Test
-    fun search_matchesAllFourCategoriesAndRespectsActiveTab() {
+    fun search_computesAllCategoriesRegardlessOfActiveTabAndSupportsAlbums() {
         val items = listOf(
             track("/music/Aimer/Dawn/BraveShine.flac", "Brave Shine", "Aimer", album = "Dawn"),
-            track("/music/Jazz/KindOfBlue/SoWhat.flac", "So What", "Miles Davis", album = "Kind of Blue")
+            track("/music/Jazz/KindOfBlue/SoWhat.flac", "So What", "Miles Davis", album = "Kind of Blue"),
+            track("/music/Misc/Untitled.flac", "Untitled Jam", "Unknown Artist", album = "Unknown Album")
         )
+        val albums = GlobalSearchEngine.buildAlbumIndex(items)
         val artists = GlobalSearchEngine.buildArtistIndex(items)
         val folders = GlobalSearchEngine.buildFolderIndex(items, "/music")
         val playlists = listOf(
@@ -79,44 +82,74 @@ class GlobalSearchEngineTest {
             Playlist(id = "p2", name = "Night Jazz", trackPaths = emptyList())
         )
 
+        // Excludes "Unknown Album" from album search index
+        assertEquals(2, albums.size)
+        assertTrue(albums.none { it.albumName.equals("Unknown Album", ignoreCase = true) })
+
         val allRes = GlobalSearchEngine.search(
             query = "Aimer",
             activeCategory = SearchCategoryTab.ALL,
             allTracks = items,
+            albumIndex = albums,
             artistIndex = artists,
             folderIndex = folders,
             allPlaylists = playlists
         )
         assertEquals(1, allRes.songs.size)
+        assertEquals(1, allRes.albums.size) // Album "Dawn" matches artist "Aimer"
+        assertEquals("Dawn", allRes.albums.first().albumName)
         assertEquals(1, allRes.artists.size)
         assertEquals("Aimer", allRes.artists.first().artistName)
         assertEquals(1, allRes.playlists.size)
         assertEquals("Aimer Favorites", allRes.playlists.first().name)
-        // Folder relativePath "Aimer/Dawn" also matches "Aimer"
         assertEquals(1, allRes.folders.size)
 
         val blankRes = GlobalSearchEngine.search(
             query = "   ",
             activeCategory = SearchCategoryTab.ALL,
             allTracks = items,
+            albumIndex = albums,
             artistIndex = artists,
             folderIndex = folders,
             allPlaylists = playlists
         )
         assertTrue(blankRes.isEmpty)
 
-        val artistsOnly = GlobalSearchEngine.search(
+        // Switching activeCategory preserves all counts for consistent tab pill badges (BUG-09)
+        val onArtistsTab = GlobalSearchEngine.search(
             query = "Aimer",
             activeCategory = SearchCategoryTab.ARTISTS,
             allTracks = items,
+            albumIndex = albums,
             artistIndex = artists,
             folderIndex = folders,
             allPlaylists = playlists
         )
-        assertTrue(artistsOnly.songs.isEmpty())
-        assertEquals(1, artistsOnly.artists.size)
-        assertTrue(artistsOnly.folders.isEmpty())
-        assertTrue(artistsOnly.playlists.isEmpty())
+        assertEquals(allRes.totalCount, onArtistsTab.countFor(SearchCategoryTab.ALL))
+        assertEquals(1, onArtistsTab.countFor(SearchCategoryTab.SONGS))
+        assertEquals(1, onArtistsTab.countFor(SearchCategoryTab.ALBUMS))
+        assertEquals(1, onArtistsTab.countFor(SearchCategoryTab.ARTISTS))
+        assertEquals(1, onArtistsTab.countFor(SearchCategoryTab.FOLDERS))
+        assertEquals(1, onArtistsTab.countFor(SearchCategoryTab.PLAYLISTS))
+        assertFalse(onArtistsTab.isEmptyFor(SearchCategoryTab.SONGS))
+        assertFalse(onArtistsTab.isEmptyFor(SearchCategoryTab.ALBUMS))
+
+        // Exact & fuzzy album search + dedicated catalog key & folder drilldown target
+        val fuzzyAlbumRes = GlobalSearchEngine.search(
+            query = "Kind of Blu",
+            allTracks = items,
+            albumIndex = albums,
+            artistIndex = artists,
+            folderIndex = folders,
+            allPlaylists = playlists
+        )
+        assertEquals(1, fuzzyAlbumRes.albums.size)
+        assertEquals("Kind of Blue", fuzzyAlbumRes.albums.first().albumName)
+        assertTrue(fuzzyAlbumRes.albums.first().albumKey.isNotEmpty())
+        assertTrue(allRes.artists.first().artistKey.isNotEmpty())
+        assertTrue(fuzzyAlbumRes.isEmptyFor(SearchCategoryTab.PLAYLISTS))
+        val folderTarget = SearchDrilldownTarget.Folder(allRes.folders.first())
+        assertEquals("Dawn", folderTarget.folder.folderName)
     }
 
     @Test

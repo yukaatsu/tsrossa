@@ -1,23 +1,18 @@
-package com.yuka.musicplayer.util
+package com.yuka.musicplayer.util.scanner
 
 import android.content.Context
-import android.media.MediaScannerConnection
-import android.net.Uri
-import android.os.Environment
 import android.os.SystemClock
-import android.provider.DocumentsContract
-import android.provider.MediaStore
-import com.yuka.musicplayer.core.prefs.AppPreferences
-import com.yuka.musicplayer.metadata.AudioTagReader
-import com.yuka.musicplayer.model.Playlist
+import com.yuka.musicplayer.core.logging.AppLogger
 import com.yuka.musicplayer.model.ScannedMusicItem
-import com.yuka.musicplayer.util.MusicScannerHelper.IncrementalScanResult
-import com.yuka.musicplayer.util.MusicScannerHelper.ScanDiagnosticsSummary
-import com.yuka.musicplayer.utils.AppLogger
+import com.yuka.musicplayer.util.scanner.IncrementalScanResult
+import com.yuka.musicplayer.util.scanner.ScanDiagnosticsSummary
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import com.yuka.musicplayer.util.isAllFilesAccessGranted
 
+/**
+ * 4-layer filesystem audio discovery coordinator (L1 direct FUSE walk -> L2 MediaScanner reindex
+ * -> L3 MediaStore fallback -> L4 SAF document-tree bridge) and lightweight extension/fingerprint helpers.
+ */
 object AudioDiscoveryEngine {
     val SUPPORTED_EXTENSIONS = setOf("flac", "wav")
 
@@ -28,17 +23,18 @@ object AudioDiscoveryEngine {
     val ALL_AUDIO_EXTENSIONS = SUPPORTED_EXTENSIONS + RECOGNIZED_UNSUPPORTED_EXTENSIONS
 
     @Volatile
-    var lastScanDiagnostics: MusicScannerHelper.ScanDiagnosticsSummary? = null
+    var lastScanDiagnostics: ScanDiagnosticsSummary? = null
 
     fun canonicalizeFile(file: File): File =
         runCatching { file.canonicalFile }.getOrDefault(file.absoluteFile)
 
-    internal fun escapeSqlLike(input: String): String {
-        return input
-            .replace("\\", "\\\\")
-            .replace("%", "\\%")
-            .replace("_", "\\_")
-    }
+    internal fun escapeSqlLike(input: String): String =
+        MediaStoreDiscoveryFallback.escapeSqlLike(input)
+
+    internal fun resolveSafDocumentIdToFile(
+        docId: String,
+        primaryExternalRoot: String = "/storage/emulated/0"
+    ): File? = SafTreeDiscoveryBridge.resolveSafDocumentIdToFile(docId, primaryExternalRoot)
 
     fun findBlockingNomediaFiles(rootDir: File): List<String> {
         val found = ArrayList<String>()
@@ -62,28 +58,6 @@ object AudioDiscoveryEngine {
             hops++
         }
         return found
-    }
-
-    internal fun resolveSafDocumentIdToFile(
-        docId: String,
-        primaryExternalRoot: String = "/storage/emulated/0"
-    ): File? {
-        val colonIdx = docId.indexOf(':')
-        if (colonIdx <= 0) {
-            return if (docId.startsWith("/")) File(docId) else null
-        }
-        val volumeId = docId.substring(0, colonIdx)
-        val relativePath = docId.substring(colonIdx + 1).trimStart('/', '\\')
-        val baseDir = when {
-            volumeId.equals("primary", ignoreCase = true) ||
-                volumeId.equals("home", ignoreCase = true) -> primaryExternalRoot.trimEnd('/', '\\')
-            else -> {
-                val direct = "/storage/$volumeId"
-                val mnt = "/mnt/media_rw/$volumeId"
-                if (File(direct).exists()) direct else if (File(mnt).exists()) mnt else direct
-            }
-        }
-        return if (relativePath.isEmpty()) File(baseDir) else File(baseDir, relativePath)
     }
 
     fun shouldEnterDirectory(dir: File, rootDir: File): Boolean {
@@ -121,7 +95,6 @@ object AudioDiscoveryEngine {
 
         if (context == null) {
             val elapsedMs = SystemClock.elapsedRealtime() - startTime
-            val blocking = findBlockingNomediaFiles(canonRoot)
             lastScanDiagnostics = ScanDiagnosticsSummary(
                 timestampMs = System.currentTimeMillis(),
                 rootPath = canonRoot.absolutePath,
@@ -133,7 +106,7 @@ object AudioDiscoveryEngine {
                 layer3MediaStoreAdded = 0,
                 layer4SafBridgeAdded = 0,
                 totalDiscovered = foundFiles.size,
-                blockingNomediaPaths = blocking,
+                blockingNomediaPaths = findBlockingNomediaFiles(canonRoot),
                 elapsedMs = elapsedMs
             )
             return foundFiles.values.toList()
@@ -145,39 +118,34 @@ object AudioDiscoveryEngine {
 
         if (isForceRescan || foundFiles.isEmpty()) {
             l2Triggered = true
-            triggerMediaScannerReindexSync(context, canonRoot)
+            MediaStoreDiscoveryFallback.triggerMediaScannerReindexSync(context, canonRoot)
             collectFromWalk()
             l2AfterCount = foundFiles.size
         }
 
         val preL3 = foundFiles.size
         if (foundFiles.isEmpty() || !hasAllFilesAccess) {
-            val msFiles = queryMediaStoreForAudioFiles(context, canonRoot)
+            val msFiles = MediaStoreDiscoveryFallback.queryMediaStoreForAudioFiles(context, canonRoot)
             for (f in msFiles) {
                 val canonF = canonicalizeFile(f)
-                if (canonF.absolutePath !in foundFiles) {
-                    foundFiles[canonF.absolutePath] = canonF
-                }
+                foundFiles.putIfAbsent(canonF.absolutePath, canonF)
             }
         }
         val l3Added = foundFiles.size - preL3
 
         val preL4 = foundFiles.size
         if (foundFiles.isEmpty()) {
-            val safFiles = querySafDocumentTreeBridge(context, canonRoot)
+            val safFiles = SafTreeDiscoveryBridge.querySafDocumentTreeBridge(context, canonRoot)
             for (f in safFiles) {
                 val canonF = canonicalizeFile(f)
-                if (canonF.absolutePath !in foundFiles) {
-                    foundFiles[canonF.absolutePath] = canonF
-                }
+                foundFiles.putIfAbsent(canonF.absolutePath, canonF)
             }
         }
         val l4Added = foundFiles.size - preL4
 
         val elapsedMs = SystemClock.elapsedRealtime() - startTime
         val blockingNomedia = findBlockingNomediaFiles(canonRoot)
-
-        val summary = ScanDiagnosticsSummary(
+        lastScanDiagnostics = ScanDiagnosticsSummary(
             timestampMs = System.currentTimeMillis(),
             rootPath = canonRoot.absolutePath,
             allFilesAccessGranted = hasAllFilesAccess,
@@ -191,7 +159,6 @@ object AudioDiscoveryEngine {
             blockingNomediaPaths = blockingNomedia,
             elapsedMs = elapsedMs
         )
-        lastScanDiagnostics = summary
 
         runCatching {
             AppLogger.i(
@@ -202,332 +169,36 @@ object AudioDiscoveryEngine {
                     "nomediaAncestors=${blockingNomedia.size}]"
             )
         }
-
         return foundFiles.values.toList()
-    }
-
-    fun triggerMediaScannerReindexSync(
-        context: Context,
-        rootDir: File,
-        timeoutMs: Long = 3500L
-    ) {
-        runCatching {
-            val canonRoot = canonicalizeFile(rootDir)
-            val pathsToScan = LinkedHashSet<String>()
-            pathsToScan.add(canonRoot.absolutePath)
-            canonRoot.walkTopDown()
-                .maxDepth(8)
-                .onEnter { shouldEnterDirectory(it, canonRoot) }
-                .forEach { dir ->
-                    if (dir.isDirectory && !dir.name.startsWith(".")) {
-                        pathsToScan.add(dir.absolutePath)
-                    }
-                }
-
-            if (pathsToScan.isNotEmpty()) {
-                val batchList = pathsToScan.take(256)
-                val deadlineMs = SystemClock.elapsedRealtime() + timeoutMs
-                batchList.chunked(32).forEach { chunk ->
-                    val remaining = deadlineMs - SystemClock.elapsedRealtime()
-                    if (remaining <= 50L) return@forEach
-                    val paths = chunk.toTypedArray()
-                    val latch = CountDownLatch(paths.size)
-                    MediaScannerConnection.scanFile(
-                        context,
-                        paths,
-                        null
-                    ) { _, _ ->
-                        latch.countDown()
-                    }
-                    latch.await(remaining.coerceAtMost(1500L), TimeUnit.MILLISECONDS)
-                }
-            }
-        }
-    }
-
-    fun queryMediaStoreForAudioFiles(context: Context, rootDir: File): List<File> {
-        val results = ArrayList<File>()
-        runCatching {
-            val cr = context.contentResolver ?: return emptyList()
-            val canonRoot = canonicalizeFile(rootDir)
-            val rootPath = canonRoot.absolutePath.trimEnd('/', '\\')
-            val escapedPath = escapeSqlLike(rootPath)
-
-            val projection = arrayOf(MediaStore.Audio.Media.DATA)
-            val selection = "${MediaStore.Audio.Media.DATA} LIKE ? ESCAPE '\\'"
-            val selectionArgs = arrayOf("$escapedPath/%")
-
-            fun parseCursor(uri: Uri, isFilesUri: Boolean = false) {
-                cr.query(uri, projection, selection, selectionArgs, null)?.use { cursor ->
-                    val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
-                    if (dataCol >= 0) {
-                        val filesToReindex = ArrayList<String>()
-                        while (cursor.moveToNext()) {
-                            val path = cursor.getString(dataCol)
-                            if (!path.isNullOrBlank()) {
-                                val canonF = canonicalizeFile(File(path))
-                                if (canonF.extension.lowercase() in ALL_AUDIO_EXTENSIONS &&
-                                    canonF.absolutePath.startsWith("$rootPath/")
-                                ) {
-                                    if (canonF.exists() && canonF.canRead()) {
-                                        results.add(canonF)
-                                    } else if (isFilesUri) {
-                                        filesToReindex.add(canonF.absolutePath)
-                                    }
-                                }
-                            }
-                        }
-                        if (filesToReindex.isNotEmpty()) {
-                            val latch = CountDownLatch(filesToReindex.size)
-                            MediaScannerConnection.scanFile(
-                                context,
-                                filesToReindex.toTypedArray(),
-                                null
-                            ) { _, _ -> latch.countDown() }
-                            latch.await(1500L, TimeUnit.MILLISECONDS)
-                            for (p in filesToReindex) {
-                                val f = File(p)
-                                if (f.exists() && f.canRead()) results.add(f)
-                            }
-                        }
-                    }
-                }
-            }
-
-            parseCursor(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
-
-            if (results.isEmpty()) {
-                parseCursor(MediaStore.Files.getContentUri("external"), isFilesUri = true)
-            }
-        }
-        return results
-    }
-
-    fun querySafDocumentTreeBridge(context: Context, rootDir: File): List<File> {
-        val results = ArrayList<File>()
-        runCatching {
-            val sp = AppPreferences.get(context)
-            val treeUriStr = sp.getString("music_root_tree_uri", null) ?: return emptyList()
-            val treeUri = Uri.parse(treeUriStr)
-            val treeDocId = DocumentsContract.getTreeDocumentId(treeUri) ?: return emptyList()
-
-            val primaryRoot = Environment.getExternalStorageDirectory()?.absolutePath ?: "/storage/emulated/0"
-            val treeRootFile = resolveSafDocumentIdToFile(treeDocId, primaryRoot) ?: return emptyList()
-            val canonTarget = canonicalizeFile(rootDir).path.trimEnd('/')
-            val canonTree = canonicalizeFile(treeRootFile).path.trimEnd('/')
-
-            val isTreeMatch = canonTarget == canonTree ||
-                canonTarget.startsWith("$canonTree/") ||
-                canonTree.startsWith("$canonTarget/")
-            if (!isTreeMatch) return emptyList()
-
-            val projection = arrayOf(
-                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE
-            )
-
-            val queue = ArrayDeque<String>()
-            queue.add(treeDocId)
-            val visitedDirs = HashSet<String>()
-            val candidateFiles = ArrayList<File>()
-            val maxDirsToVisit = 500
-
-            while (queue.isNotEmpty() && visitedDirs.size < maxDirsToVisit) {
-                val currentDocId = queue.removeFirst()
-                if (!visitedDirs.add(currentDocId)) continue
-
-                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, currentDocId)
-                context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-                    val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                    val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                    val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                    if (idCol < 0 || nameCol < 0) return@use
-
-                    while (cursor.moveToNext()) {
-                        val docId = cursor.getString(idCol) ?: continue
-                        val name = cursor.getString(nameCol) ?: continue
-                        if (name.startsWith(".")) continue
-                        val mime = if (mimeCol >= 0) cursor.getString(mimeCol) ?: "" else ""
-
-                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                            queue.addLast(docId)
-                        } else {
-                            val ext = name.substringAfterLast('.', "").lowercase()
-                            if (ext in ALL_AUDIO_EXTENSIONS) {
-                                val candidate = resolveSafDocumentIdToFile(docId, primaryRoot) ?: continue
-                                val candCanon = canonicalizeFile(candidate).path
-                                if (candCanon.startsWith("$canonTarget/") || candCanon == canonTarget) {
-                                    candidateFiles.add(candidate)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (candidateFiles.isEmpty()) return emptyList()
-
-            val needScan = candidateFiles.filter { !it.exists() || !it.canRead() }
-            if (needScan.isNotEmpty()) {
-                val deadlineMs = SystemClock.elapsedRealtime() + 4000L
-                needScan.chunked(64).forEach { chunk ->
-                    val remaining = deadlineMs - SystemClock.elapsedRealtime()
-                    if (remaining <= 100L) return@forEach
-                    val paths = chunk.map { it.absolutePath }.toTypedArray()
-                    val latch = CountDownLatch(paths.size)
-                    MediaScannerConnection.scanFile(context, paths, null) { _, _ ->
-                        latch.countDown()
-                    }
-                    latch.await(remaining.coerceAtMost(2500L), TimeUnit.MILLISECONDS)
-                }
-            }
-
-            for (candidate in candidateFiles) {
-                val canonF = canonicalizeFile(candidate)
-                if (canonF.exists() && canonF.canRead()) {
-                    results.add(canonF)
-                }
-            }
-        }
-        return results
     }
 
     fun scanMusicDirectoryIncremental(
         context: Context,
         rootDir: File,
         cachedItems: List<ScannedMusicItem>? = null
-    ): IncrementalScanResult {
-        if (!rootDir.exists() || !rootDir.isDirectory) {
-            return IncrementalScanResult(emptyList(), cachedItems?.isNotEmpty() == true)
-        }
-        val db = MusicLibraryDatabaseHelper.getInstance(context)
-        val existingList = cachedItems ?: db.getCachedTracksForRoot(rootDir)
-        val existingByPath = HashMap<String, ScannedMusicItem>(existingList.size * 2)
-        for (item in existingList) {
-            existingByPath[item.file.absolutePath] = item
-        }
-
-        val rootPath = rootDir.absolutePath
-        val currentFiles = discoverAudioFilesResilient(rootDir, context, isForceRescan = false)
-
-        val finalItems = ArrayList<ScannedMusicItem>(currentFiles.size)
-        val itemsToUpsert = ArrayList<ScannedMusicItem>()
-        val seenPaths = HashSet<String>(currentFiles.size * 2)
-
-        for (file in currentFiles) {
-            val absPath = file.absolutePath
-            seenPaths.add(absPath)
-            val lastMod = file.lastModified()
-            val length = file.length()
-
-            val cached = existingByPath[absPath]
-            if (cached != null && cached.dateModified == lastMod && cached.fileSize == length) {
-                finalItems.add(cached)
-            } else {
-                val scanned = buildScannedMusicItem(file, rootPath, lastMod, length)
-                finalItems.add(scanned)
-                itemsToUpsert.add(scanned)
-            }
-        }
-
-        val deletedPaths = existingByPath.keys.filter { it !in seenPaths }
-        val hasChanges = itemsToUpsert.isNotEmpty() || deletedPaths.isNotEmpty() || finalItems.size != existingList.size
-
-        if (hasChanges) {
-            db.saveTracksForRoot(rootDir, itemsToUpsert, deletedPaths)
-        }
-
-        val sortedDefault = finalItems.sortedWith(
-            compareByDescending<ScannedMusicItem> { it.isSupported }
-                .thenBy { it.title.lowercase() }
-        )
-        return IncrementalScanResult(sortedDefault, hasChanges)
-    }
+    ): IncrementalScanResult =
+        LibraryIncrementalSyncer.scanMusicDirectoryIncremental(context, rootDir, cachedItems)
 
     fun scanMusicDirectory(
         rootDir: File,
         context: Context? = null,
         isForceRescan: Boolean = false
-    ): List<ScannedMusicItem> {
-        if (!rootDir.exists() || !rootDir.isDirectory) return emptyList()
-        val rootPath = rootDir.absolutePath
-        val currentFiles = discoverAudioFilesResilient(rootDir, context, isForceRescan)
-        return currentFiles
-            .map { file ->
-                buildScannedMusicItem(file, rootPath, file.lastModified(), file.length())
-            }
-            .sortedWith(
-                compareByDescending<ScannedMusicItem> { it.isSupported }
-                    .thenBy { it.file.name.lowercase() }
-            )
-    }
+    ): List<ScannedMusicItem> =
+        LibraryIncrementalSyncer.scanMusicDirectory(rootDir, context, isForceRescan)
 
-    fun getRelativeBreadcrumb(file: File, rootDir: File): String {
-        val parent = file.parentFile ?: return ""
-        val rootPath = canonicalizeFile(rootDir).path.trimEnd('/', '\\')
-        val parentPath = canonicalizeFile(parent).path.trimEnd('/', '\\')
+    fun getRelativeBreadcrumb(file: File, rootDir: File): String =
+        LibraryIncrementalSyncer.getRelativeBreadcrumb(file, rootDir)
 
-        if (parentPath == rootPath) {
-            return ""
-        }
-        if (!parentPath.startsWith("$rootPath/") && !parentPath.startsWith("$rootPath\\")) {
-            return ""
-        }
+    fun filterPlayableFiles(items: List<ScannedMusicItem>): List<File> =
+        items.asSequence().filter { it.isSupported }.map { it.file }.toList()
 
-        val relative = parentPath.removePrefix(rootPath).trim('/', '\\')
-        return relative.replace("/", " / ").replace("\\", " / ")
-    }
-
-    fun buildScannedMusicItem(
-        file: File,
-        rootPath: String,
-        lastMod: Long,
-        fileSize: Long
-    ): ScannedMusicItem {
-        val canonFile = canonicalizeFile(file)
-        val ext = canonFile.extension.lowercase()
-        val isSupported = ext in SUPPORTED_EXTENSIONS
-        val breadcrumb = getRelativeBreadcrumb(canonFile, File(rootPath))
-        val tags = if (isSupported) AudioTagReader.readTags(canonFile) else null
-        return ScannedMusicItem.createWithPrecomputedDisplay(
-            file = canonFile,
-            isSupported = isSupported,
-            formatLabel = ext.uppercase(),
-            breadcrumb = breadcrumb,
-            title = tags?.title?.takeIf { it.isNotBlank() } ?: canonFile.nameWithoutExtension.ifEmpty { canonFile.name },
-            artist = tags?.artist ?: "",
-            album = tags?.album ?: "",
-            albumArtist = tags?.albumArtist ?: "",
-            genre = tags?.genre ?: "",
-            trackNumber = tags?.trackNumber ?: 0,
-            durationMs = tags?.durationMs ?: 0L,
-            year = tags?.year ?: 0,
-            composer = tags?.composer ?: "",
-            fileSize = fileSize,
-            sampleRateHz = tags?.sampleRate ?: 0,
-            bitDepth = tags?.bitsPerSample ?: 0,
-            bitrateKbps = tags?.bitrateKbps ?: 0,
-            dateAdded = lastMod,
-            dateModified = lastMod
-        )
-    }
-
-    fun filterPlayableFiles(items: List<ScannedMusicItem>): List<File> {
-        return items.asSequence()
-            .filter { it.isSupported }
-            .map { it.file }
-            .toList()
-    }
-
-    fun isSupportedAudioFile(file: File): Boolean {
-        return file.extension.lowercase() in SUPPORTED_EXTENSIONS
-    }
+    fun isSupportedAudioFile(file: File): Boolean =
+        file.extension.lowercase() in SUPPORTED_EXTENSIONS
 
     fun computeDirectoryStructureFingerprint(rootDir: File): Long {
         if (!rootDir.exists() || !rootDir.isDirectory) return 0L
         var hash = 1125899906842597L
-        try {
+        runCatching {
             rootDir.walkTopDown()
                 .onEnter { dir -> shouldEnterDirectory(dir, rootDir) }
                 .forEach { file ->
@@ -536,7 +207,6 @@ object AudioDiscoveryEngine {
                         hash = 31L * hash + (file.lastModified() xor (file.length() shl 16))
                     }
                 }
-        } catch (_: Exception) {
         }
         return hash
     }

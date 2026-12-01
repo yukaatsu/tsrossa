@@ -5,7 +5,7 @@ import com.yuka.musicplayer.model.TrackInfo
 import java.io.File
 
 /**
- * Pure calculation logic for determining upcoming tracks, shuffle order, and playlist resolution.
+ * Pure calculation logic for determining upcoming tracks, shuffle order, and queue advancement.
  */
 object QueueHelper {
 
@@ -15,107 +15,28 @@ object QueueHelper {
         return list.indexOfFirst { it.absolutePath == targetPath }
     }
 
-    fun resolvePlaylistTracks(
-        playlistTrackPaths: List<String>?,
-        fallbackTrackPaths: List<String>,
-        supportedFileMap: Map<String, File>
-    ): List<File> {
-        val paths = if (!playlistTrackPaths.isNullOrEmpty()) {
-            playlistTrackPaths
-        } else {
-            fallbackTrackPaths
+    fun hasFilePathListChanged(oldFiles: List<File>, newFiles: List<File>): Boolean {
+        if (oldFiles.size != newFiles.size) return true
+        for (i in oldFiles.indices) {
+            if (oldFiles[i].absolutePath != newFiles[i].absolutePath) return true
         }
-        return paths.mapNotNull { path ->
-            supportedFileMap[path] ?: File(path).takeIf { it.exists() && it.isFile }
-        }
+        return false
     }
 
-    fun getNextTrackFile(
-        isAutoAdvance: Boolean,
-        consumeQueue: Boolean,
-        repeatMode: Int,
-        currentTrack: File?,
-        upNextQueue: List<File>,
-        activeList: List<File>,
-        isShuffleEnabled: Boolean,
+    private fun resolveEffectiveShuffleIndex(
         shuffledList: List<File>,
         currentShuffleIndex: Int,
-        sequenceAnchorFile: File? = null
-    ): File? {
-        if (upNextQueue.isNotEmpty()) {
-            return upNextQueue.first()
+        referenceTrack: File?
+    ): Int {
+        if (
+            currentShuffleIndex in shuffledList.indices &&
+            referenceTrack != null &&
+            shuffledList[currentShuffleIndex].absolutePath == referenceTrack.absolutePath
+        ) {
+            return currentShuffleIndex
         }
-
-        if (isAutoAdvance && repeatMode == 1 && currentTrack != null) {
-            return currentTrack
-        }
-
-        if (activeList.isEmpty()) {
-            return null
-        }
-
-        val referenceTrack = sequenceAnchorFile ?: currentTrack
-
-        if (isShuffleEnabled) {
-            if (shuffledList.isNotEmpty()) {
-                val effectiveShuffleIdx = if (
-                    currentShuffleIndex in shuffledList.indices &&
-                    referenceTrack != null &&
-                    shuffledList[currentShuffleIndex].absolutePath == referenceTrack.absolutePath
-                ) {
-                    currentShuffleIndex
-                } else {
-                    indexOfTrack(shuffledList, referenceTrack)
-                }
-                if (effectiveShuffleIdx != -1) {
-                    return if (effectiveShuffleIdx + 1 < shuffledList.size) {
-                        shuffledList[effectiveShuffleIdx + 1]
-                    } else if (repeatMode == 2) {
-                        shuffledList.first()
-                    } else {
-                        null
-                    }
-                }
-            }
-        }
-
-        val currentIndex = indexOfTrack(activeList, referenceTrack)
-        return if (currentIndex != -1 && currentIndex + 1 < activeList.size) {
-            activeList[currentIndex + 1]
-        } else if (repeatMode == 2 && activeList.isNotEmpty()) {
-            activeList.first()
-        } else {
-            null
-        }
+        return indexOfTrack(shuffledList, referenceTrack)
     }
-
-    fun getNextTrackFile(
-        isAutoAdvance: Boolean,
-        consumeQueue: Boolean,
-        repeatMode: RepeatMode,
-        currentTrack: File?,
-        upNextQueue: List<File>,
-        activeList: List<File>,
-        isShuffleEnabled: Boolean,
-        shuffledList: List<File>,
-        currentShuffleIndex: Int,
-        sequenceAnchorFile: File? = null
-    ): File? = getNextTrackFile(
-        isAutoAdvance = isAutoAdvance,
-        consumeQueue = consumeQueue,
-        repeatMode = when (repeatMode) {
-            RepeatMode.OFF -> 0
-            RepeatMode.ONE -> 1
-            RepeatMode.ALL -> 2
-        },
-        currentTrack = currentTrack,
-        upNextQueue = upNextQueue,
-        activeList = activeList,
-        isShuffleEnabled = isShuffleEnabled,
-        shuffledList = shuffledList,
-        currentShuffleIndex = currentShuffleIndex,
-        sequenceAnchorFile = sequenceAnchorFile
-    )
 
     fun calculateUpcomingTracks(
         currentTrack: TrackInfo?,
@@ -245,15 +166,7 @@ object QueueHelper {
                 deck = ensured.first
                 deckIndex = ensured.second
             } else {
-                val effectiveShuffleIdx = if (
-                    deckIndex in deck.indices &&
-                    referenceTrackFile != null &&
-                    deck[deckIndex].absolutePath == referenceTrackFile.absolutePath
-                ) {
-                    deckIndex
-                } else {
-                    indexOfTrack(deck, referenceTrackFile)
-                }
+                val effectiveShuffleIdx = resolveEffectiveShuffleIndex(deck, deckIndex, referenceTrackFile)
                 if (effectiveShuffleIdx != -1) {
                     deckIndex = effectiveShuffleIdx
                 }
@@ -312,7 +225,6 @@ object QueueHelper {
     ): PrevTrackResult {
         if (activeList.isEmpty()) return PrevTrackResult(null, currentShuffleIndex)
 
-        // 1. History stack
         while (playbackHistory.isNotEmpty()) {
             val prev = playbackHistory.removeAt(playbackHistory.size - 1)
             if (indexOfTrack(activeList, prev) != -1) {
@@ -325,17 +237,8 @@ object QueueHelper {
             }
         }
 
-        // 2. Shuffle mode fallback
         if (isShuffleEnabled && shuffledList.isNotEmpty()) {
-            val effectiveShuffleIdx = if (
-                currentShuffleIndex in shuffledList.indices &&
-                currentTrackFile != null &&
-                shuffledList[currentShuffleIndex].absolutePath == currentTrackFile.absolutePath
-            ) {
-                currentShuffleIndex
-            } else {
-                indexOfTrack(shuffledList, currentTrackFile)
-            }
+            val effectiveShuffleIdx = resolveEffectiveShuffleIndex(shuffledList, currentShuffleIndex, currentTrackFile)
             return if (effectiveShuffleIdx > 0) {
                 PrevTrackResult(shuffledList[effectiveShuffleIdx - 1], effectiveShuffleIdx - 1)
             } else if (repeatMode == RepeatMode.ALL && shuffledList.isNotEmpty()) {
@@ -345,7 +248,6 @@ object QueueHelper {
             }
         }
 
-        // 3. Normal sequential fallback
         val currentIndex = indexOfTrack(activeList, currentTrackFile)
         val prevFile = if (currentIndex > 0) {
             activeList[currentIndex - 1]

@@ -26,7 +26,7 @@ object OemBatteryHelper {
         val packageName = context.packageName
         val manufacturer = Build.MANUFACTURER.lowercase()
         val isIgnored = isBatteryOptimizationIgnored(context)
-        com.yuka.musicplayer.utils.AppLogger.i("SYSTEM", "openBatteryOptimizationSettings: isIgnored=$isIgnored, manufacturer=$manufacturer")
+        com.yuka.musicplayer.core.logging.AppLogger.i("SYSTEM", "openBatteryOptimizationSettings: isIgnored=$isIgnored, manufacturer=$manufacturer")
 
         val vendorIntents = mutableListOf<Intent>()
 
@@ -111,7 +111,7 @@ object OemBatteryHelper {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 if (intent.resolveActivity(context.packageManager) != null) {
                     context.startActivity(intent)
-                    com.yuka.musicplayer.utils.AppLogger.i("SYSTEM", "Launched battery settings intent: ${intent.action ?: intent.component}")
+                    com.yuka.musicplayer.core.logging.AppLogger.i("SYSTEM", "Launched battery settings intent: ${intent.action ?: intent.component}")
                     return
                 }
             } catch (ignored: Exception) {
@@ -126,7 +126,7 @@ object OemBatteryHelper {
             }
             context.startActivity(fallback)
         } catch (e: Exception) {
-            com.yuka.musicplayer.utils.AppLogger.e("SYSTEM", "Failed to launch battery settings", e)
+            com.yuka.musicplayer.core.logging.AppLogger.e("SYSTEM", "Failed to launch battery settings", e)
         }
     }
 }

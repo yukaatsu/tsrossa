@@ -11,15 +11,6 @@ import org.junit.Test
 class OtoDesignTokensTest {
 
     @Test
-    fun nowPlayingStyle_fromKeyResolvesKnownAndFallsBackSafely() {
-        assertEquals(NowPlayingStyle.EDITORIAL_BLUR, NowPlayingStyle.fromKey(null))
-        assertEquals(NowPlayingStyle.EDITORIAL_BLUR, NowPlayingStyle.fromKey("UNKNOWN_STYLE"))
-        assertEquals(NowPlayingStyle.EDITORIAL_BLUR, NowPlayingStyle.fromKey("EDITORIAL_BLUR"))
-        assertEquals(NowPlayingStyle.MIST, NowPlayingStyle.fromKey("MIST"))
-        assertEquals(NowPlayingStyle.MATERIAL_YOU, NowPlayingStyle.fromKey("MATERIAL_YOU"))
-    }
-
-    @Test
     fun otoCuratedPalettes_allSixHexCodesAreValidAndPassContrastAdjustment() {
         assertEquals(6, OtoCuratedPalettes.size)
 
@@ -27,8 +18,8 @@ class OtoDesignTokensTest {
             val lightColor = parseHexColor(palette.lightHex)
             val darkColor = parseHexColor(palette.darkHex)
 
-            val safeLight = ColorContrastHelper.ensureThemeContrast(lightColor, isDarkTheme = false)
-            val safeDark = ColorContrastHelper.ensureThemeContrast(darkColor, isDarkTheme = true)
+            val safeLight = AccentThemeResolver.ensureThemeContrast(lightColor, isDarkTheme = false)
+            val safeDark = AccentThemeResolver.ensureThemeContrast(darkColor, isDarkTheme = true)
 
             assertTrue("Light palette ${palette.name} should stay dark enough for light bg",
                 ColorContrastHelper.calculateLuminance(safeLight) <= 0.25f)

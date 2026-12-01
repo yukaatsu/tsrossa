@@ -11,8 +11,8 @@ import android.os.Build
 import android.support.v4.media.session.MediaSessionCompat
 import androidx.core.app.NotificationCompat
 import androidx.media.app.NotificationCompat.MediaStyle
-import com.yuka.musicplayer.R
 import com.yuka.musicplayer.model.TrackInfo
+import com.yuka.musicplayer.R
 
 object MediaNotificationHelper {
 
@@ -23,7 +23,7 @@ object MediaNotificationHelper {
     fun createNotificationChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val serviceChannel = NotificationChannel(
-                AudioForegroundService.CHANNEL_ID,
+                AudioServiceActions.CHANNEL_ID,
                 "Bit-Perfect Audio Engine",
                 NotificationManager.IMPORTANCE_LOW
             )
@@ -75,6 +75,18 @@ object MediaNotificationHelper {
         return scaled
     }
 
+    private fun serviceActionPendingIntent(
+        context: Context,
+        requestCode: Int,
+        action: String,
+        flags: Int
+    ): PendingIntent {
+        val intent = Intent(action).apply {
+            setClassName(context, AudioServiceActions.SERVICE_CLASS_NAME)
+        }
+        return PendingIntent.getService(context, requestCode, intent, flags)
+    }
+
     fun buildNotification(
         context: Context,
         mediaSession: MediaSessionCompat?,
@@ -93,17 +105,10 @@ object MediaNotificationHelper {
         launchIntent.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         val contentPendingIntent = PendingIntent.getActivity(context, 0, launchIntent, flags)
 
-        val prevIntent = Intent(context, AudioForegroundService::class.java).apply { action = AudioForegroundService.ACTION_PREV }
-        val prevPendingIntent = PendingIntent.getService(context, 1, prevIntent, flags)
-
-        val togglePlayIntent = Intent(context, AudioForegroundService::class.java).apply { action = AudioForegroundService.ACTION_TOGGLE_PLAY }
-        val togglePlayPendingIntent = PendingIntent.getService(context, 2, togglePlayIntent, flags)
-
-        val nextIntent = Intent(context, AudioForegroundService::class.java).apply { action = AudioForegroundService.ACTION_NEXT }
-        val nextPendingIntent = PendingIntent.getService(context, 3, nextIntent, flags)
-
-        val stopIntent = Intent(context, AudioForegroundService::class.java).apply { action = AudioForegroundService.ACTION_STOP }
-        val stopPendingIntent = PendingIntent.getService(context, 4, stopIntent, flags)
+        val prevPendingIntent = serviceActionPendingIntent(context, 1, AudioServiceActions.ACTION_PREV, flags)
+        val togglePlayPendingIntent = serviceActionPendingIntent(context, 2, AudioServiceActions.ACTION_TOGGLE_PLAY, flags)
+        val nextPendingIntent = serviceActionPendingIntent(context, 3, AudioServiceActions.ACTION_NEXT, flags)
+        val stopPendingIntent = serviceActionPendingIntent(context, 4, AudioServiceActions.ACTION_STOP, flags)
 
         val title = track?.title ?: "tsrossa Audiophile Player"
         val subtitle = if (track != null) {
@@ -126,7 +131,7 @@ object MediaNotificationHelper {
 
         val scaledCover = getSafeCoverArt(track?.coverArt, track?.file?.absolutePath, maxDimension = 512)
 
-        return NotificationCompat.Builder(context, AudioForegroundService.CHANNEL_ID)
+        return NotificationCompat.Builder(context, AudioServiceActions.CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(subtitle)
             .setSmallIcon(R.drawable.ic_stat_tsrossa)

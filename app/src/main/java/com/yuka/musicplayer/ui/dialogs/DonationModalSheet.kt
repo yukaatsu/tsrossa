@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuka.musicplayer.ui.components.*
+import com.yuka.musicplayer.ui.components.glyphs.*
 import com.yuka.musicplayer.ui.theme.*
 import com.yuka.musicplayer.util.DonationSupporter
 import com.yuka.musicplayer.util.SupporterRepository
