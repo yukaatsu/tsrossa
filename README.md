@@ -19,8 +19,8 @@
 </p>
 
 > 💡 **Looking for the macOS desktop version?**  
-> We keep each platform in its own dedicated branch. Switch to the [`macos` branch](https://github.com/yukaatsu/tsrossa/tree/macos) or run:  
-> `git clone -b macos --single-branch https://github.com/yukaatsu/tsrossa.git tsrossa-mac`
+> We keep each platform in its own dedicated repository. Visit [`tsrossa-macos`](https://github.com/yukaatsu/tsrossa-macos) or run:  
+> `git clone https://github.com/yukaatsu/tsrossa-macos.git tsrossa-mac`
 
 ---
 
