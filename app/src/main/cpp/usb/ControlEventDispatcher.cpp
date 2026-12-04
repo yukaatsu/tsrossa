@@ -97,6 +97,8 @@ void control_thread_func() {
         if (req.type == 1) { // SET_CUR Volume
             handle_set_volume_request(req);
         } else if (req.type == REQ_SET_SAMPLE_RATE) {
+            std::lock_guard<std::recursive_mutex> usbCtrlLock(g_usbControlMutex);
+            if (g_audioState.stopControlThread.load() || g_audioState.usbHandle == nullptr) continue;
             unsigned char data[4] = {0};
             if (g_audioState.uacVersion == 1) {
                 data[0] = req.sampleRate & 0xFF;
@@ -104,7 +106,7 @@ void control_thread_func() {
                 data[2] = (req.sampleRate >> 16) & 0xFF;
                 libusb_control_transfer(
                     g_audioState.usbHandle, 0x22, 0x01, (0x01 << 8),
-                    g_audioState.epAddress, data, 3, 100);
+                    g_audioState.epAddress, data, 3, 200);
             } else if (g_audioState.uacVersion == 2 && g_audioState.clockSourceId != -1) {
                 data[0] = req.sampleRate & 0xFF;
                 data[1] = (req.sampleRate >> 8) & 0xFF;
@@ -113,14 +115,19 @@ void control_thread_func() {
                 libusb_control_transfer(
                     g_audioState.usbHandle, 0x21, 0x01, (0x01 << 8),
                     (g_audioState.clockSourceId << 8) | g_audioState.acInterfaceNum,
-                    data, 4, 100);
+                    data, 4, 200);
             }
         } else if (req.type == REQ_SET_INTERFACE) {
+            std::lock_guard<std::recursive_mutex> usbCtrlLock(g_usbControlMutex);
+            if (g_audioState.stopControlThread.load() || g_audioState.usbHandle == nullptr) continue;
             libusb_set_interface_alt_setting(
                 g_audioState.usbHandle, req.interfaceNum, req.altSetting);
         } else if (req.type == REQ_CLEAR_ENDPOINT_HALT) {
-            if (req.endpoint != 0) {
-                libusb_clear_halt(g_audioState.usbHandle, req.endpoint);
+            if ((req.endpoint & 0x7F) != 0) {
+                std::lock_guard<std::recursive_mutex> usbCtrlLock(g_usbControlMutex);
+                if (!g_audioState.stopControlThread.load() && g_audioState.usbHandle != nullptr) {
+                    libusb_clear_halt(g_audioState.usbHandle, req.endpoint);
+                }
             }
             g_audioState.clearHaltPending.store(false, std::memory_order_release);
         }

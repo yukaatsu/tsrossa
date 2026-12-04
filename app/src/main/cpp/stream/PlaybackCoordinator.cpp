@@ -34,6 +34,11 @@ int play_audio_internal(const std::string &savedPath, jobject thiz, JNIEnv *env)
         LOGE("Refusing to start playAudio because device is wedged from previous timeout. Reconnect required.");
         return -4;
     }
+    if (g_audioState.usbHandle == nullptr) {
+        g_audioState.isPlaying.store(false);
+        record_usb_diag("playAudio ERROR: USB DAC handle is null (disconnected)");
+        return -3;
+    }
     InitializingTrackGuard initGuard;
     g_audioState.pausedZeroUrbCount.store(0);
     g_audioState.isAutoSuspending.store(false);
@@ -203,10 +208,21 @@ int play_audio_internal(const std::string &savedPath, jobject thiz, JNIEnv *env)
             for (uint32_t sr : g_audioState.supportedSampleRates) {
                 if (sr == newSampleRate) { sampleRateSupported = true; break; }
             }
-        } else if (!g_audioState.hasValidatedRate.load()) {
-            sampleRateSupported = (newSampleRate == 44100 || newSampleRate == 48000);
         } else {
-            sampleRateSupported = (newSampleRate == g_audioState.lastKnownGoodSampleRate.load());
+            static const uint32_t kUac2FallbackRates[] = {
+                44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000
+            };
+            static const uint32_t kUac1FallbackRates[] = {44100, 48000, 88200, 96000};
+            const bool isUac2 = (g_audioState.uacVersion.load() == 2);
+            const uint32_t *rates = isUac2 ? kUac2FallbackRates : kUac1FallbackRates;
+            const size_t count = isUac2 ? (sizeof(kUac2FallbackRates) / sizeof(uint32_t))
+                                        : (sizeof(kUac1FallbackRates) / sizeof(uint32_t));
+            for (size_t idx = 0; idx < count; ++idx) {
+                if (rates[idx] == newSampleRate) {
+                    sampleRateSupported = true;
+                    break;
+                }
+            }
         }
 
         if (!bitDepthSupported || !sampleRateSupported) {
@@ -265,7 +281,11 @@ int play_audio_internal(const std::string &savedPath, jobject thiz, JNIEnv *env)
             g_audioState.isSwapping.store(true);
         }
 
-        size_t initialFrames = std::min<size_t>(static_cast<size_t>(newSampleRate) * 5, totalFrames);
+        uint64_t maxRingFrames = MAX_RING_BUFFER_BYTES / ((uint64_t)newChannels * sizeof(int32_t));
+        const bool unknownTotalFrames = (totalFrames == 0);
+        size_t initialFrames = unknownTotalFrames
+            ? std::min<size_t>(static_cast<size_t>(newSampleRate) * 5, static_cast<size_t>(maxRingFrames))
+            : std::min<size_t>(static_cast<size_t>(newSampleRate) * 5, static_cast<size_t>(totalFrames));
         std::vector<int32_t> stagingBuffer;
         try {
             stagingBuffer.resize(initialFrames * newChannels);
@@ -299,9 +319,23 @@ int play_audio_internal(const std::string &savedPath, jobject thiz, JNIEnv *env)
             }
         }
 
+        if (initialRead == 0) {
+            record_usb_diag("playAudio ERROR: Decoder returned 0 PCM frames");
+            stop_and_join_iso_thread("decoder returned zero frames");
+            playAudio_cleanup_on_negotiation_failure();
+            return -1;
+        }
+
+        if (initialRead < initialFrames) {
+            totalFrames = initialRead;
+        } else if (unknownTotalFrames) {
+            totalFrames = kUnknownTotalFrames;
+        }
+
         clean_garbage_internal();
-        uint64_t maxRingFrames = MAX_RING_BUFFER_BYTES / ((uint64_t)newChannels * sizeof(int32_t));
-        uint64_t capacityFrames = std::min(totalFrames, maxRingFrames);
+        uint64_t capacityFrames = (totalFrames == kUnknownTotalFrames)
+            ? maxRingFrames
+            : std::min(totalFrames, maxRingFrames);
         try {
             g_audioState.pcmBuffer.resize(capacityFrames * newChannels);
         } catch (const std::bad_alloc &) {
@@ -319,7 +353,6 @@ int play_audio_internal(const std::string &savedPath, jobject thiz, JNIEnv *env)
         stagingBuffer.clear();
         stagingBuffer.shrink_to_fit();
 
-        if (initialRead < initialFrames) totalFrames = initialRead;
         g_audioState.decodedFrames.store(initialRead, std::memory_order_release);
         g_audioState.totalFrames.store(totalFrames, std::memory_order_release);
         g_audioState.pcmIndex.store(0, std::memory_order_release);
@@ -342,14 +375,15 @@ int play_audio_internal(const std::string &savedPath, jobject thiz, JNIEnv *env)
     if (g_audioState.peqState.snapshotActiveBank().sampleRate != newSampleRate) g_audioState.peqState.updateCoefficients(newSampleRate);
     if (g_audioState.compressorState.snapshotActiveBank().sampleRate != newSampleRate) g_audioState.compressorState.updateCoefficients(newSampleRate);
 
-    AltSettingInfo selected_alt{};
-    const bool has_selected_alt = select_best_altsetting(target_sf, selected_alt);
+    std::vector<AltSettingInfo> ranked_alts = select_ranked_altsettings(target_sf);
+    const bool has_selected_alt = !ranked_alts.empty();
+    const AltSettingInfo primary_alt = has_selected_alt ? ranked_alts.front() : AltSettingInfo{};
 
     uint32_t oldSampleRate = g_audioState.sampleRate.load();
     int oldSubframeSize = g_audioState.subframeSize.load();
     int oldAltSetting = g_audioState.currentAltSetting.load();
     bool rate_changed = (oldSampleRate != newSampleRate);
-    bool alt_changed = has_selected_alt && (selected_alt.subframe_size != oldSubframeSize || selected_alt.altsetting != oldAltSetting);
+    bool alt_changed = has_selected_alt && (primary_alt.subframe_size != oldSubframeSize || primary_alt.altsetting != oldAltSetting);
     bool altsetting_changed = false;
     bool stream_was_stopped = (g_audioState.isoThread == nullptr ||
                                g_audioState.isoThreadExited.load() ||
@@ -376,10 +410,6 @@ int play_audio_internal(const std::string &savedPath, jobject thiz, JNIEnv *env)
     g_audioState.compressorState.requestStateReset();
     g_audioState.compressorState.updateCoefficients(newSampleRate);
 
-    if (g_audioState.usbHandle != nullptr && needs_reconfig && has_selected_alt) {
-        negotiate_usb_format_and_clock(selected_alt, newSampleRate, altsetting_changed);
-    }
-
     g_audioState.isSwapping.store(false);
     g_audioState.swappingZeroUrbCount.store(0);
     g_audioState.isSwappingAck.store(false);
@@ -387,12 +417,57 @@ int play_audio_internal(const std::string &savedPath, jobject thiz, JNIEnv *env)
     apply_pending_seek_before_start(newSampleRate, totalFrames, g_audioState.pcmBufferCapacityFrames.load());
 
     if (needs_reconfig) {
-        double silence_duration = (rate_changed || altsetting_changed) ? 0.20 : (stream_was_stopped ? 0.08 : 0.015);
-        g_audioState.warmupSilenceFrames.store(static_cast<uint32_t>(newSampleRate * silence_duration));
-        g_audioState.lastAntiPopPaddingUs.store(static_cast<int64_t>(silence_duration * 1000000.0));
-        g_audioState.currentVolume = 0.0f;
-        g_audioState.isPlaying.store(true);
-        start_iso_streaming_thread("TsrossaIso");
+        bool started = false;
+        auto try_candidate_alt = [&](const AltSettingInfo &cand, bool allow_reset) -> bool {
+            if (g_audioState.usbHandle == nullptr) return false;
+            bool this_alt_changed = false;
+            if (!negotiate_usb_format_and_clock(cand, newSampleRate, this_alt_changed, allow_reset)) {
+                return false;
+            }
+            altsetting_changed = this_alt_changed;
+            double silence_duration = (rate_changed || altsetting_changed) ? 0.20 : (stream_was_stopped ? 0.08 : 0.015);
+            g_audioState.warmupSilenceFrames.store(static_cast<uint32_t>(newSampleRate * silence_duration));
+            g_audioState.lastAntiPopPaddingUs.store(static_cast<int64_t>(silence_duration * 1000000.0));
+            g_audioState.currentVolume = 0.0f;
+            g_audioState.isPlaying.store(true);
+            start_iso_streaming_thread("TsrossaIso");
+            if (g_audioState.activeIsoTransfers.load() > 0) {
+                return true;
+            }
+            stop_and_join_iso_thread("altsetting candidate zero transfers");
+            g_audioState.isPlaying.store(false);
+            return false;
+        };
+
+        if (has_selected_alt) {
+            std::vector<AltSettingInfo> candidate_alts;
+            for (const auto &a : ranked_alts) {
+                if (a.subframe_size >= target_sf) {
+                    candidate_alts.push_back(a);
+                }
+            }
+            if (candidate_alts.empty()) {
+                candidate_alts = ranked_alts;
+            }
+            for (size_t idx = 0; idx < candidate_alts.size(); ++idx) {
+                if (g_audioState.usbHandle == nullptr) break;
+                if (idx > 0) {
+                    snprintf(dbg, sizeof(dbg),
+                             "Altsetting fallback[%zu]: trying iface=%d alt=%d sf=%d maxPkt=%d",
+                             idx, candidate_alts[idx].interface_num, candidate_alts[idx].altsetting,
+                             candidate_alts[idx].subframe_size, candidate_alts[idx].max_packet_size);
+                    record_usb_diag(dbg);
+                }
+                if (try_candidate_alt(candidate_alts[idx], /*allow_reset=*/false)) {
+                    started = true;
+                    break;
+                }
+            }
+            if (!started && g_audioState.usbHandle != nullptr) {
+                started = try_candidate_alt(candidate_alts.front(), /*allow_reset=*/true);
+            }
+        }
+        (void)started;
     } else {
         g_audioState.warmupSilenceFrames.store(static_cast<uint32_t>(newSampleRate * 0.015));
         g_audioState.currentVolume = 0.0f;
@@ -400,10 +475,11 @@ int play_audio_internal(const std::string &savedPath, jobject thiz, JNIEnv *env)
         if (g_audioState.isoThread == nullptr) start_iso_streaming_thread("TsrossaIso");
     }
 
-    if (g_audioState.usbHandle != nullptr && g_audioState.activeIsoTransfers.load() == 0) {
+    if (g_audioState.usbHandle == nullptr || g_audioState.activeIsoTransfers.load() == 0) {
         snprintf(dbg, sizeof(dbg),
-                 "=== playAudio ERROR: 0 active Isochronous transfers! (iface=%d alt=%d ep=0x%02X) ===",
-                 g_audioState.usbAudioInterface, g_audioState.currentAltSetting.load(), g_audioState.epAddress);
+                 "=== playAudio ERROR: 0 active Isochronous transfers! (iface=%d alt=%d ep=0x%02X handleNull=%d) ===",
+                 g_audioState.usbAudioInterface, g_audioState.currentAltSetting.load(), g_audioState.epAddress,
+                 g_audioState.usbHandle == nullptr ? 1 : 0);
         record_usb_diag(dbg);
         stop_and_join_iso_thread("zero active transfers");
         {
@@ -469,6 +545,7 @@ bool resume_audio_internal() {
         int alt = g_audioState.currentAltSetting.load();
         if (alt <= 0) alt = g_audioState.lastActiveAltSetting.load();
         if (iface >= 0 && alt > 0) {
+            std::lock_guard<std::recursive_mutex> usbCtrlLock(g_usbControlMutex);
             int ioctl_res = -999, ioctl_err = 0;
             activate_streaming_altsetting_with_retry(iface, alt, ioctl_res, ioctl_err);
             g_audioState.currentAltSetting.store(alt);
@@ -513,7 +590,10 @@ void stop_audio_internal() {
     stop_and_join_iso_thread("stopAudio");
     g_audioState.resetErrorCounters();
     if (g_audioState.usbHandle != nullptr && g_audioState.usbAudioInterface >= 0) {
-        libusb_set_interface_alt_setting(g_audioState.usbHandle, g_audioState.usbAudioInterface, 0);
+        std::lock_guard<std::recursive_mutex> usbCtrlLock(g_usbControlMutex);
+        if (g_audioState.usbHandle != nullptr) {
+            libusb_set_interface_alt_setting(g_audioState.usbHandle, g_audioState.usbAudioInterface, 0);
+        }
         g_audioState.currentAltSetting.store(0);
     }
 }
@@ -548,34 +628,37 @@ bool trigger_warmup_internal(int durationMs) {
         g_audioState.epFeedbackMaxPkt = alt.ep_feedback_max_pkt;
         g_audioState.usbAudioInterface = alt.interface_num;
 
-        libusb_claim_interface(g_audioState.usbHandle, alt.interface_num);
-        libusb_set_interface_alt_setting(g_audioState.usbHandle, alt.interface_num, 0);
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        g_audioState.currentAltSetting.store(0);
+        {
+            std::lock_guard<std::recursive_mutex> usbCtrlLock(g_usbControlMutex);
+            libusb_claim_interface(g_audioState.usbHandle, alt.interface_num);
+            libusb_set_interface_alt_setting(g_audioState.usbHandle, alt.interface_num, 0);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            g_audioState.currentAltSetting.store(0);
 
-        if (g_audioState.uacVersion.load() == 2 &&
-            g_audioState.clockSourceProgrammable &&
-            g_audioState.clockSourceId != -1) {
-            uint8_t data[4] = {
-                static_cast<uint8_t>(sr & 0xFF), static_cast<uint8_t>((sr >> 8) & 0xFF),
-                static_cast<uint8_t>((sr >> 16) & 0xFF), static_cast<uint8_t>((sr >> 24) & 0xFF)
-            };
-            libusb_control_transfer(g_audioState.usbHandle, 0x21, 0x01, (0x01 << 8),
-                                    (g_audioState.clockSourceId << 8) | g_audioState.acInterfaceNum, data, 4, 1000);
-        } else if (g_audioState.uacVersion.load() == 1) {
-            unsigned char data[3] = {
-                static_cast<unsigned char>(sr & 0xFF), static_cast<unsigned char>((sr >> 8) & 0xFF),
-                static_cast<unsigned char>((sr >> 16) & 0xFF)
-            };
-            libusb_control_transfer(g_audioState.usbHandle, 0x22, 0x01, (0x01 << 8), g_audioState.epAddress, data, 3, 1000);
+            if (g_audioState.uacVersion.load() == 2 &&
+                g_audioState.clockSourceProgrammable &&
+                g_audioState.clockSourceId != -1) {
+                uint8_t data[4] = {
+                    static_cast<uint8_t>(sr & 0xFF), static_cast<uint8_t>((sr >> 8) & 0xFF),
+                    static_cast<uint8_t>((sr >> 16) & 0xFF), static_cast<uint8_t>((sr >> 24) & 0xFF)
+                };
+                libusb_control_transfer(g_audioState.usbHandle, 0x21, 0x01, (0x01 << 8),
+                                        (g_audioState.clockSourceId << 8) | g_audioState.acInterfaceNum, data, 4, 400);
+            } else if (g_audioState.uacVersion.load() == 1) {
+                unsigned char data[3] = {
+                    static_cast<unsigned char>(sr & 0xFF), static_cast<unsigned char>((sr >> 8) & 0xFF),
+                    static_cast<unsigned char>((sr >> 16) & 0xFF)
+                };
+                libusb_control_transfer(g_audioState.usbHandle, 0x22, 0x01, (0x01 << 8), g_audioState.epAddress, data, 3, 400);
+            }
+
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            int warmup_ioctl_res = -999, warmup_ioctl_err = 0;
+            activate_streaming_altsetting_with_retry(alt.interface_num, alt.altsetting, warmup_ioctl_res, warmup_ioctl_err);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            g_audioState.currentAltSetting.store(alt.altsetting);
+            g_audioState.lastActiveAltSetting.store(alt.altsetting);
         }
-
-        std::this_thread::sleep_for(std::chrono::milliseconds(25));
-        int warmup_ioctl_res = -999, warmup_ioctl_err = 0;
-        activate_streaming_altsetting_with_retry(alt.interface_num, alt.altsetting, warmup_ioctl_res, warmup_ioctl_err);
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        g_audioState.currentAltSetting.store(alt.altsetting);
-        g_audioState.lastActiveAltSetting.store(alt.altsetting);
     } else if (g_audioState.subframeSize.load() == 0) {
         g_audioState.subframeSize.store(4);
     }
@@ -600,7 +683,10 @@ bool trigger_warmup_internal(int durationMs) {
             if (!g_audioState.isPlaying.load()) {
                 stop_and_join_iso_thread("warmup complete");
                 if (g_audioState.usbHandle != nullptr && g_audioState.usbAudioInterface >= 0) {
-                    libusb_set_interface_alt_setting(g_audioState.usbHandle, g_audioState.usbAudioInterface, 0);
+                    std::lock_guard<std::recursive_mutex> usbCtrlLock(g_usbControlMutex);
+                    if (g_audioState.usbHandle != nullptr) {
+                        libusb_set_interface_alt_setting(g_audioState.usbHandle, g_audioState.usbAudioInterface, 0);
+                    }
                     g_audioState.currentAltSetting.store(0);
                 }
             }
@@ -617,7 +703,10 @@ bool cancel_warmup_internal() {
     if (!g_audioState.isPlaying.load()) {
         stop_and_join_iso_thread("warmup cancelled");
         if (g_audioState.usbHandle != nullptr && g_audioState.usbAudioInterface >= 0) {
-            libusb_set_interface_alt_setting(g_audioState.usbHandle, g_audioState.usbAudioInterface, 0);
+            std::lock_guard<std::recursive_mutex> usbCtrlLock(g_usbControlMutex);
+            if (g_audioState.usbHandle != nullptr) {
+                libusb_set_interface_alt_setting(g_audioState.usbHandle, g_audioState.usbAudioInterface, 0);
+            }
             g_audioState.currentAltSetting.store(0);
         }
     }

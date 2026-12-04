@@ -4,6 +4,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <libusb.h>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <queue>
@@ -74,6 +75,8 @@ struct ControlRequest {
   uint8_t endpoint = 0;
   std::string eventArg;
 };
+
+constexpr uint64_t kUnknownTotalFrames = std::numeric_limits<uint64_t>::max();
 
 struct AudioEngineState {
   libusb_context *usbContext = nullptr;
@@ -251,6 +254,7 @@ struct AudioEngineState {
 
 extern AudioEngineState g_audioState;
 extern std::mutex g_stateMutex;
+extern std::recursive_mutex g_usbControlMutex;
 extern std::queue<ControlRequest> g_controlQueue;
 extern std::mutex g_controlMutex;
 extern std::condition_variable g_controlCv;

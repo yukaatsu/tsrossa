@@ -8,12 +8,6 @@
 #include <queue>
 #include <thread>
 
-static inline void lib_usb_clear_halt_if_needed() {
-    if (g_audioState.usbHandle != nullptr) {
-        libusb_clear_halt(g_audioState.usbHandle, 0);
-    }
-}
-
 void set_volume(float volume) {
     g_audioState.rawLinearVolume = volume;
     ControlRequest req;
@@ -150,42 +144,53 @@ void handle_set_volume_request(const ControlRequest &req) {
         uint8_t ac_iface = (uint8_t)(g_audioState.acInterfaceNum.load() & 0xFF);
         uint16_t wIndex = (uint16_t)((g_audioState.featureUnitId.load() << 8) | ac_iface);
 
-        // Explicitly unmute Master (0), Left (1), Right (2)
-        uint8_t unmute_val = 0;
-        libusb_control_transfer(g_audioState.usbHandle, 0x21, 0x01, (0x01 << 8) | 0x00, wIndex, &unmute_val, 1, 100);
-        libusb_control_transfer(g_audioState.usbHandle, 0x21, 0x01, (0x01 << 8) | 0x01, wIndex, &unmute_val, 1, 100);
-        libusb_control_transfer(g_audioState.usbHandle, 0x21, 0x01, (0x01 << 8) | 0x02, wIndex, &unmute_val, 1, 100);
+        bool usbAborted = false;
+        bool wasAlreadyActiveSnapshot = false;
+        int16_t actual_target_db = target_db;
+        bool preferHwSnapshot = g_audioState.preferHardwareVolume.load();
+        {
+            std::lock_guard<std::recursive_mutex> usbCtrlLock(g_usbControlMutex);
+            if (g_audioState.stopControlThread.load() || g_audioState.usbHandle == nullptr) {
+                usbAborted = true;
+            } else {
+                // Explicitly unmute Master (0), Left (1), Right (2)
+                uint8_t unmute_val = 0;
+                libusb_control_transfer(g_audioState.usbHandle, 0x21, 0x01, (0x01 << 8) | 0x00, wIndex, &unmute_val, 1, 100);
+                libusb_control_transfer(g_audioState.usbHandle, 0x21, 0x01, (0x01 << 8) | 0x01, wIndex, &unmute_val, 1, 100);
+                libusb_control_transfer(g_audioState.usbHandle, 0x21, 0x01, (0x01 << 8) | 0x02, wIndex, &unmute_val, 1, 100);
 
-        if (g_audioState.volumeMasterSupported.load() || g_audioState.volumeChannel.load() == 0) {
-            r_master = libusb_control_transfer(
-                g_audioState.usbHandle, 0x21, 0x01, (0x02 << 8) | 0x00, wIndex, vol_buf, 2, 200);
-            if (r_master < 0) lib_usb_clear_halt_if_needed();
+                if (g_audioState.volumeMasterSupported.load() || g_audioState.volumeChannel.load() == 0) {
+                    r_master = libusb_control_transfer(
+                        g_audioState.usbHandle, 0x21, 0x01, (0x02 << 8) | 0x00, wIndex, vol_buf, 2, 200);
+                }
+                if (g_audioState.volumePerChannelSupported.load() || g_audioState.volumeChannel.load() != 0 || r_master < 0) {
+                    int r1 = libusb_control_transfer(
+                        g_audioState.usbHandle, 0x21, 0x01, (0x02 << 8) | 0x01, wIndex, vol_buf, 2, 200);
+                    int r2 = libusb_control_transfer(
+                        g_audioState.usbHandle, 0x21, 0x01, (0x02 << 8) | 0x02, wIndex, vol_buf, 2, 200);
+                    r_ch = (r1 >= 0 || r2 >= 0) ? 2 : -1;
+                }
+
+                preferHwSnapshot = g_audioState.preferHardwareVolume.load();
+                if ((r_master >= 0 || r_ch >= 0) && preferHwSnapshot) {
+                    wasAlreadyActiveSnapshot = g_audioState.isHardwareVolumeActive.load(std::memory_order_relaxed);
+                    uint8_t cur_buf[2] = {0, 0};
+                    int ch_to_read = (r_master >= 0) ? 0 : 1;
+                    uint8_t req_cur = (g_audioState.uacVersion.load() == 1) ? 0x81 : 0x01;
+                    int r_cur = libusb_control_transfer(
+                        g_audioState.usbHandle, 0xA1, req_cur, (0x02 << 8) | ch_to_read, wIndex, cur_buf, 2, 100);
+                    if (r_cur == 2) {
+                        actual_target_db = (int16_t)(cur_buf[0] | (cur_buf[1] << 8));
+                    }
+                }
+            }
         }
-        if (g_audioState.volumePerChannelSupported.load() || g_audioState.volumeChannel.load() != 0 || r_master < 0) {
-            int r1 = libusb_control_transfer(
-                g_audioState.usbHandle, 0x21, 0x01, (0x02 << 8) | 0x01, wIndex, vol_buf, 2, 200);
-            if (r1 < 0) lib_usb_clear_halt_if_needed();
-            int r2 = libusb_control_transfer(
-                g_audioState.usbHandle, 0x21, 0x01, (0x02 << 8) | 0x02, wIndex, vol_buf, 2, 200);
-            if (r2 < 0) lib_usb_clear_halt_if_needed();
-            r_ch = (r1 >= 0 || r2 >= 0) ? 2 : -1;
-        }
+
+        if (usbAborted) return;
 
         if (r_master >= 0 || r_ch >= 0) {
-            if (g_audioState.preferHardwareVolume.load()) {
-                bool wasAlreadyActive = g_audioState.isHardwareVolumeActive.load(std::memory_order_relaxed);
-                int16_t actual_target_db = target_db;
-                uint8_t cur_buf[2] = {0, 0};
-                int ch_to_read = (r_master >= 0) ? 0 : 1;
-                uint8_t req_cur = (g_audioState.uacVersion.load() == 1) ? 0x81 : 0x01;
-                int r_cur = libusb_control_transfer(
-                    g_audioState.usbHandle, 0xA1, req_cur, (0x02 << 8) | ch_to_read, wIndex, cur_buf, 2, 100);
-                if (r_cur == 2) {
-                    actual_target_db = (int16_t)(cur_buf[0] | (cur_buf[1] << 8));
-                } else if (r_cur < 0) {
-                    lib_usb_clear_halt_if_needed();
-                }
-                if (!wasAlreadyActive && g_audioState.isPlaying.load()) {
+            if (preferHwSnapshot) {
+                if (!wasAlreadyActiveSnapshot && g_audioState.isPlaying.load()) {
                     // 15ms PGA settle guard before digital DSP ramps back up to 1.0f
                     std::this_thread::sleep_for(std::chrono::milliseconds(15));
                 }
@@ -202,6 +207,8 @@ void handle_set_volume_request(const ControlRequest &req) {
             g_audioState.isHardwareVolumeActive.store(false, std::memory_order_release);
         }
     } else if (g_audioState.usbHandle != nullptr && g_audioState.featureUnitId.load() > 0) {
+        std::lock_guard<std::recursive_mutex> usbCtrlLock(g_usbControlMutex);
+        if (g_audioState.stopControlThread.load() || g_audioState.usbHandle == nullptr) return;
         uint8_t ac_iface = (uint8_t)(g_audioState.acInterfaceNum.load() & 0xFF);
         uint16_t wIndex = (uint16_t)((g_audioState.featureUnitId.load() << 8) | ac_iface);
         uint8_t unmute_val = 0;
@@ -227,6 +234,8 @@ void probe_hardware_volume_range() {
                               g_audioState.claimedInterfaces.end();
     if (g_audioState.isHardwareVolumeSupported.load() &&
         g_audioState.featureUnitId.load() > 0 && acInterfaceClaimed) {
+        std::lock_guard<std::recursive_mutex> usbCtrlLock(g_usbControlMutex);
+        if (g_audioState.usbHandle == nullptr) return;
         bool rangeValid = false;
         uint8_t ac_iface = (uint8_t)(g_audioState.acInterfaceNum.load() & 0xFF);
         uint16_t wIndex = (uint16_t)((g_audioState.featureUnitId.load() << 8) | ac_iface);
@@ -238,15 +247,15 @@ void probe_hardware_volume_range() {
             uint8_t res_buf[2] = {0, 1};
             int rMin = libusb_control_transfer(
                 g_audioState.usbHandle, 0xA1, 0x82, (0x02 << 8) | ch, wIndex, min_buf, 2, 1000);
-            if (rMin < 0) lib_usb_clear_halt_if_needed();
+            if (rMin == LIBUSB_ERROR_NO_DEVICE) return;
 
             int rMax = libusb_control_transfer(
                 g_audioState.usbHandle, 0xA1, 0x83, (0x02 << 8) | ch, wIndex, max_buf, 2, 1000);
-            if (rMax < 0) lib_usb_clear_halt_if_needed();
+            if (rMax == LIBUSB_ERROR_NO_DEVICE) return;
 
             int rRes = libusb_control_transfer(
                 g_audioState.usbHandle, 0xA1, 0x84, (0x02 << 8) | ch, wIndex, res_buf, 2, 1000);
-            if (rRes < 0) lib_usb_clear_halt_if_needed();
+            if (rRes == LIBUSB_ERROR_NO_DEVICE) return;
 
             if (rMin == 2 && rMax == 2) {
                 g_audioState.minVolumeDb.store((int16_t)((min_buf[1] << 8) | min_buf[0]));
@@ -262,9 +271,11 @@ void probe_hardware_volume_range() {
             std::memset(range_buf, 0, sizeof(range_buf));
             int r = libusb_control_transfer(
                 g_audioState.usbHandle, 0xA1, 0x02, (0x02 << 8) | ch, wIndex, range_buf, sizeof(range_buf), 1000);
+            if (r == LIBUSB_ERROR_NO_DEVICE) return;
             if (r < 0) {
                 r = libusb_control_transfer(
                     g_audioState.usbHandle, 0xA1, 0x82, (0x02 << 8) | ch, wIndex, range_buf, sizeof(range_buf), 1000);
+                if (r == LIBUSB_ERROR_NO_DEVICE) return;
             }
             if (r >= 8) {
                 uint16_t num_subranges = range_buf[0] | (range_buf[1] << 8);
@@ -284,8 +295,6 @@ void probe_hardware_volume_range() {
                     rangeValid = (g_audioState.minVolumeDb.load() < g_audioState.maxVolumeDb.load()) &&
                                  ((g_audioState.maxVolumeDb.load() - g_audioState.minVolumeDb.load()) >= (6 * 256));
                 }
-            } else {
-                lib_usb_clear_halt_if_needed();
             }
         }
 

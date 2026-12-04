@@ -89,15 +89,16 @@ fun formatDiagnosticReport(input: DiagnosticReportInput): String {
 
     // 3. Signal Path
     sb.appendLine("[SIGNAL PATH]")
-    sb.appendLine("Stream State: ${if (input.isPlaying) "PLAYING" else "STOPPED / STANDBY"}")
-    if (input.isPlaying) {
+    val effectivePlaying = input.isPlaying && input.isDacConnected
+    sb.appendLine("Stream State: ${if (effectivePlaying) "PLAYING" else "STOPPED / STANDBY"}")
+    if (effectivePlaying) {
         sb.appendLine("Input Stream: ${input.sourceBitDepth}-Bit / ${input.sourceSampleRate / 1000.0} kHz")
         sb.appendLine("DAC Output: ${input.outputBitDepth}-Bit / ${input.outputSampleRate / 1000.0} kHz")
         val transmissionStatus = resolveTransmissionReportStatus(
             sourceSampleRate = input.sourceSampleRate,
             outputSampleRate = input.outputSampleRate,
             isSampleRateUnverified = input.isSampleRateUnverified,
-            isPlaying = input.isPlaying
+            isPlaying = effectivePlaying
         )
         val bitDepthStatus = resolveBitDepthReportStatus(
             sourceBitDepth = input.sourceBitDepth,

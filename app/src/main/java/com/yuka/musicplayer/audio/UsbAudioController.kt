@@ -11,7 +11,7 @@ class UsbAudioController(context: Context) {
 
     // Callback when a valid USB Audio device is ready (permission granted and opened)
     var onDeviceReady: ((Int) -> Unit)? = null
-    var onDeviceDetached: (() -> Unit)? = null
+    var onDeviceDetached: ((deviceName: String?, fd: Int?) -> Unit)? = null
     var onDeviceAttached: (() -> Unit)? = null
 
     private val connectionManager = UsbConnectionManager(
@@ -24,7 +24,7 @@ class UsbAudioController(context: Context) {
         usbManager = usbManager,
         connectionManager = connectionManager,
         onDeviceAttached = { onDeviceAttached?.invoke() },
-        onDeviceDetached = { onDeviceDetached?.invoke() },
+        onDeviceDetached = { deviceName, fd -> onDeviceDetached?.invoke(deviceName, fd) },
         onScanRequested = ::scanAndRequestPermission
     )
 
@@ -104,6 +104,10 @@ class UsbAudioController(context: Context) {
 
     fun closeDevice() {
         connectionManager.closeDevice()
+    }
+
+    fun closeDeviceIfMatches(expectedDeviceName: String?, expectedFd: Int?) {
+        connectionManager.closeDeviceIfMatches(expectedDeviceName, expectedFd)
     }
 
     fun release() {

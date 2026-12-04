@@ -32,6 +32,16 @@ internal data class TrackLoadCallbacks(
 )
 
 /**
+ * Pure retry policy deciding whether a native `-3` negotiation failure should trigger
+ * automatic USB DAC FD reopen and playback retry.
+ */
+internal fun shouldRetryUsbNegotiationFailure(
+    resultCode: Int,
+    isCurrentRequest: Boolean,
+    isDacConnected: Boolean
+): Boolean = resultCode == -3 && isCurrentRequest && isDacConnected
+
+/**
  * Pure error-message mapping helper for native `playAudio()` failure codes.
  */
 internal fun resolvePlaybackErrorMessage(
@@ -105,14 +115,23 @@ internal class TrackPlaybackLoader(
         playJob = coroutineScope.launch(Dispatchers.IO) {
             try {
                 var result = audioEngine.playAudio(file.absolutePath)
-                if (result == -3) {
+                if (shouldRetryUsbNegotiationFailure(
+                        resultCode = result,
+                        isCurrentRequest = currentPlayId == playRequestId.get(),
+                        isDacConnected = AudioPlayerManager.isDacConnected
+                    )
+                ) {
                     AppLogger.w(
                         "USB",
                         "playAudio returned -3 (USB negotiation failed). Triggering self-healing DAC FD reopen..."
                     )
                     val reconnected = AudioPlayerManager.usbAudioController.forceReconnectActiveDevice()
-                    delay(if (reconnected) 120L else 200L)
-                    result = audioEngine.playAudio(file.absolutePath)
+                    if (reconnected && currentPlayId == playRequestId.get() && AudioPlayerManager.isDacConnected) {
+                        delay(120L)
+                        if (currentPlayId == playRequestId.get() && AudioPlayerManager.isDacConnected) {
+                            result = audioEngine.playAudio(file.absolutePath)
+                        }
+                    }
                 }
 
                 when {
@@ -182,7 +201,11 @@ internal class TrackPlaybackLoader(
                     }
                     else -> {
                         if (currentPlayId != playRequestId.get()) return@launch
-                        AppLogger.e("AUDIO", "playAudio FAILED code=$result: ${file.name}")
+                        val dacStillConnected = AudioPlayerManager.isDacConnected
+                        AppLogger.e(
+                            "AUDIO",
+                            "playAudio FAILED code=$result (dacConnected=$dacStillConnected): ${file.name}"
+                        )
                         val (msg, isLong) = resolvePlaybackErrorMessage(
                             resultCode = result,
                             lastUsbDiag = audioEngine.getLastUsbDiagnostic(),
@@ -202,11 +225,13 @@ internal class TrackPlaybackLoader(
                                     hasActiveTrack = state.currentTrack != null
                                 )
                             }
-                            Toast.makeText(
-                                context,
-                                msg,
-                                if (isLong) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
-                            ).show()
+                            if (dacStillConnected || result == -1) {
+                                Toast.makeText(
+                                    context,
+                                    msg,
+                                    if (isLong) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     }
                 }

@@ -14,6 +14,7 @@
 #include <sys/resource.h>
 #include <thread>
 #include <unistd.h>
+#include <vector>
 
 static inline void request_endpoint_clear_halt_async(uint8_t ep) {
     if (ep == 0 || g_audioState.usbHandle == nullptr) return;
@@ -105,22 +106,42 @@ bool start_iso_streaming_thread(const char *thread_name) {
         sched_setaffinity(0, sizeof(cpu_set_t), &cpuset);
 
         // Synopsys DWC3 xHCI FRINDEX hardware boundary <= 2048 microframes
-        int num_transfers = g_audioState.isoTransfersCount.load();
-        int num_packets = g_audioState.isoPacketsCount.load();
+        int req_transfers = g_audioState.isoTransfersCount.load();
+        int req_packets = g_audioState.isoPacketsCount.load();
         int fps = g_audioState.usb_frames_per_sec.load();
         if (fps >= 8000) {
-            if (num_transfers <= 0 || num_transfers > 32) num_transfers = 24;
-            if (num_packets <= 0 || num_packets > 64) num_packets = 64;
+            if (req_transfers <= 0 || req_transfers > 32) req_transfers = 24;
+            if (req_packets <= 0 || req_packets > 64) req_packets = 64;
         } else if (fps >= 4000) {
-            if (num_transfers <= 0 || num_transfers > 24) num_transfers = 20;
-            if (num_packets <= 0 || num_packets > 32) num_packets = 32;
+            if (req_transfers <= 0 || req_transfers > 24) req_transfers = 20;
+            if (req_packets <= 0 || req_packets > 32) req_packets = 32;
         } else {
-            if (num_transfers <= 0 || num_transfers > 24) num_transfers = 16;
-            if (num_packets <= 0 || num_packets > 16) num_packets = 16;
+            if (req_transfers <= 0 || req_transfers > 24) req_transfers = 16;
+            if (req_packets <= 0 || req_packets > 16) req_packets = 16;
         }
         int packet_size = g_audioState.maxPacketSize;
         if (packet_size <= 0) packet_size = 1024;
-        g_audioState.activeIsoPacketsPerTransfer.store(num_packets, std::memory_order_release);
+
+        struct IsoGeometry { int transfers; int packets; };
+        std::vector<IsoGeometry> candidates;
+        candidates.push_back({req_transfers, req_packets});
+        auto append_fallback = [&](int t, int p) {
+            for (const auto &existing : candidates) {
+                if (existing.transfers == t && existing.packets == p) return;
+            }
+            if (t <= req_transfers && p <= req_packets && (t < req_transfers || p < req_packets)) {
+                candidates.push_back({t, p});
+            }
+        };
+        if (fps >= 4000) {
+            append_fallback(16, 32);
+            append_fallback(12, 16);
+            append_fallback(8, 16);
+        } else {
+            append_fallback(8, 8);
+            append_fallback(4, 4);
+        }
+
         g_audioState.activeIsoTransfers.store(0);
         g_audioState.clearHaltPending.store(false);
         g_audioState.trackHardResetPending.store(true, std::memory_order_release);
@@ -128,7 +149,7 @@ bool start_iso_streaming_thread(const char *thread_name) {
 
         uint32_t init_sr = g_audioState.sampleRate.load();
         if (init_sr == 0) init_sr = 44100;
-        uint32_t init_fps = static_cast<uint32_t>(g_audioState.usb_frames_per_sec.load());
+        uint32_t init_fps = static_cast<uint32_t>(fps);
         if (init_fps == 0) init_fps = 8000;
         uint32_t init_base_frames = init_sr / init_fps;
         uint32_t init_remainder = init_sr % init_fps;
@@ -136,66 +157,108 @@ bool start_iso_streaming_thread(const char *thread_name) {
         if (init_channels <= 0) init_channels = 2;
         int init_sf = g_audioState.subframeSize.load();
         if (init_sf <= 0) init_sf = 2;
+        const int init_bpf = init_channels * init_sf;
 
         uint32_t init_rem_acc = 0;
-        int first_sub_err = 0;
-        bool allMlocked = (num_transfers > 0);
+        bool allMlocked = false;
 
-        for (int i = 0; i < num_transfers; i++) {
-            struct libusb_transfer *transfer = libusb_alloc_transfer(num_packets);
-            uint8_t *buffer = nullptr;
-            if (posix_memalign((void **)&buffer, 64, num_packets * packet_size) != 0 || buffer == nullptr) {
-                buffer = static_cast<uint8_t *>(calloc(num_packets, packet_size));
-            } else {
-                std::memset(buffer, 0, num_packets * packet_size);
-            }
-            if (buffer) {
-                if (mlock(buffer, num_packets * packet_size) != 0) allMlocked = false;
-            } else {
-                allMlocked = false;
-            }
-            libusb_fill_iso_transfer(
-                transfer, g_audioState.usbHandle, g_audioState.epAddress, buffer,
-                num_packets * packet_size, num_packets, iso_callback, nullptr, 1000);
+        for (size_t cand_idx = 0; cand_idx < candidates.size(); ++cand_idx) {
+            if (g_audioState.stopIsoThread.load() || g_audioState.usbHandle == nullptr) break;
+            const int num_transfers = candidates[cand_idx].transfers;
+            const int num_packets = candidates[cand_idx].packets;
+            g_audioState.activeIsoPacketsPerTransfer.store(num_packets, std::memory_order_release);
+            g_audioState.activeIsoTransfers.store(0);
+            init_rem_acc = 0;
+            int first_sub_err = 0;
+            int first_sub_errno = 0;
+            int consecutive_sub_failures = 0;
+            allMlocked = (num_transfers > 0);
 
-            for (int p = 0; p < num_packets; p++) {
-                int audio_frames = static_cast<int>(init_base_frames);
-                init_rem_acc += init_remainder;
-                if (init_rem_acc >= init_fps) {
-                    audio_frames++;
-                    init_rem_acc -= init_fps;
+            for (int i = 0; i < num_transfers; i++) {
+                struct libusb_transfer *transfer = libusb_alloc_transfer(num_packets);
+                uint8_t *buffer = nullptr;
+                const size_t buf_bytes = static_cast<size_t>(num_packets) * static_cast<size_t>(packet_size);
+                if (posix_memalign((void **)&buffer, 64, buf_bytes) != 0 || buffer == nullptr) {
+                    buffer = static_cast<uint8_t *>(calloc(num_packets, packet_size));
+                } else {
+                    std::memset(buffer, 0, buf_bytes);
                 }
-                int bytes_to_send = audio_frames * init_channels * init_sf;
-                if (bytes_to_send > packet_size) bytes_to_send = packet_size;
-                transfer->iso_packet_desc[p].length = bytes_to_send;
+                if (transfer == nullptr || buffer == nullptr) {
+                    if (buffer) free(buffer);
+                    if (transfer) libusb_free_transfer(transfer);
+                    allMlocked = false;
+                    if (first_sub_err == 0) first_sub_err = LIBUSB_ERROR_NO_MEM;
+                    break;
+                }
+                if (mlock(buffer, buf_bytes) != 0) allMlocked = false;
+
+                libusb_fill_iso_transfer(
+                    transfer, g_audioState.usbHandle, g_audioState.epAddress, buffer,
+                    static_cast<int>(buf_bytes), num_packets, iso_callback, nullptr, 1000);
+
+                for (int p = 0; p < num_packets; p++) {
+                    int audio_frames = static_cast<int>(init_base_frames);
+                    init_rem_acc += init_remainder;
+                    if (init_rem_acc >= init_fps) {
+                        audio_frames++;
+                        init_rem_acc -= init_fps;
+                    }
+                    int bytes_to_send = audio_frames * init_bpf;
+                    if (bytes_to_send > packet_size && init_bpf > 0) {
+                        bytes_to_send = (packet_size / init_bpf) * init_bpf;
+                    }
+                    transfer->iso_packet_desc[p].length = bytes_to_send;
+                }
+
+                g_audioState.activeIsoTransfers.fetch_add(1);
+                errno = 0;
+                int sub_res = libusb_submit_transfer(transfer);
+                int sub_errno = (sub_res < 0) ? errno : 0;
+                if (sub_res < 0) {
+                    g_audioState.activeIsoTransfers.fetch_sub(1);
+                    munlock(buffer, buf_bytes);
+                    free(buffer);
+                    libusb_free_transfer(transfer);
+                    if (first_sub_err == 0) {
+                        first_sub_err = sub_res;
+                        first_sub_errno = sub_errno;
+                    }
+                    consecutive_sub_failures++;
+                    if (sub_res == LIBUSB_ERROR_NO_DEVICE || sub_res == LIBUSB_ERROR_NOT_FOUND ||
+                        (g_audioState.activeIsoTransfers.load() == 0 && consecutive_sub_failures >= 4)) {
+                        break;
+                    }
+                } else {
+                    consecutive_sub_failures = 0;
+                    g_audioState.transfers.push_back(transfer);
+                }
             }
 
-            g_audioState.transfers.push_back(transfer);
-            g_audioState.activeIsoTransfers.fetch_add(1);
-            int sub_res = libusb_submit_transfer(transfer);
-            if (sub_res < 0) {
-                g_audioState.activeIsoTransfers.fetch_sub(1);
-                if (first_sub_err == 0) {
-                    first_sub_err = sub_res;
-                    char errBuf[256];
-                    snprintf(errBuf, sizeof(errBuf),
-                             "ERROR: libusb_submit_transfer[0] failed: %d (%s), ep=0x%02X, pkts=%d, pkt_size=%d",
-                             sub_res, libusb_error_name(sub_res), g_audioState.epAddress, num_packets, packet_size);
-                    record_usb_diag(errBuf);
-                }
+            if (g_audioState.activeIsoTransfers.load() > 0) {
+                char infoBuf[256];
+                snprintf(infoBuf, sizeof(infoBuf),
+                         "ISO stream started: active=%zu/%d URBs x %d pkts (fallback=%zu, sf=%d, sr=%u, pktSize=%d, ep=0x%02X)",
+                         g_audioState.transfers.size(), num_transfers, num_packets,
+                         cand_idx, init_sf, init_sr, packet_size, g_audioState.epAddress);
+                record_usb_diag(infoBuf);
+                break;
+            }
+
+            char errBuf[256];
+            snprintf(errBuf, sizeof(errBuf),
+                     "ISO URB attempt[%zu] failed: %dx%d pkts (pktSize=%d, ep=0x%02X) -> %d (%s, errno=%d)",
+                     cand_idx, num_transfers, num_packets, packet_size, g_audioState.epAddress,
+                     first_sub_err, libusb_error_name(first_sub_err), first_sub_errno);
+            record_usb_diag(errBuf);
+
+            if (first_sub_err == LIBUSB_ERROR_NO_DEVICE || first_sub_err == LIBUSB_ERROR_NOT_FOUND) {
+                break;
             }
         }
         g_audioState.iso_fixed_rem = init_rem_acc;
         g_audioState.isMlockActive.store(allMlocked, std::memory_order_release);
 
         if (g_audioState.activeIsoTransfers.load() == 0) {
-            for (auto *t : g_audioState.transfers) {
-                if (t->buffer) {
-                    munlock(t->buffer, t->length);
-                    free(t->buffer);
-                }
-                libusb_free_transfer(t);
-            }
             g_audioState.transfers.clear();
             g_audioState.isMlockActive.store(false, std::memory_order_release);
             g_audioState.isRtSchedFifoActive.store(false, std::memory_order_release);
@@ -302,7 +365,7 @@ bool start_iso_streaming_thread(const char *thread_name) {
 
     {
         std::unique_lock<std::mutex> lk(g_isoStartMutex);
-        g_isoStartCv.wait_for(lk, std::chrono::milliseconds(100), [] {
+        g_isoStartCv.wait_for(lk, std::chrono::milliseconds(500), [] {
             return g_audioState.isoThreadStarted.load() || g_audioState.isoThreadExited.load();
         });
     }
@@ -339,10 +402,13 @@ void stop_and_join_iso_thread(const char *caller_reason) {
 }
 
 void LIBUSB_CALL iso_callback(struct libusb_transfer *transfer) {
+    if (transfer->status == LIBUSB_TRANSFER_NO_DEVICE || g_audioState.usbHandle == nullptr) {
+        g_audioState.stallFaultReported.store(false, std::memory_order_release);
+        g_audioState.activeIsoTransfers.fetch_sub(1);
+        return;
+    }
     if (g_audioState.stopIsoThread.load() ||
-        g_audioState.usbHandle == nullptr ||
-        transfer->status == LIBUSB_TRANSFER_CANCELLED ||
-        transfer->status == LIBUSB_TRANSFER_NO_DEVICE) {
+        transfer->status == LIBUSB_TRANSFER_CANCELLED) {
         g_audioState.activeIsoTransfers.fetch_sub(1);
         return;
     }
@@ -370,7 +436,9 @@ void LIBUSB_CALL iso_callback(struct libusb_transfer *transfer) {
             LOGE("USBExclusive: CRITICAL THRESHOLD REACHED (>50 errors in 100ms)! Aborting transfer. Status: %d", transfer->status);
             g_audioState.activeIsoTransfers.fetch_sub(1);
             g_audioState.stopIsoThread.store(true);
-            g_audioState.stallFaultReported.store(true);
+            if (g_audioState.usbHandle != nullptr && g_audioState.isPlaying.load()) {
+                g_audioState.stallFaultReported.store(true);
+            }
             return;
         }
         LOGW("USBExclusive: Transient USB error %d (count=%d/50). Recovering...", transfer->status, err_count);
@@ -684,8 +752,9 @@ void LIBUSB_CALL iso_callback(struct libusb_transfer *transfer) {
             request_endpoint_clear_halt_async(g_audioState.epAddress);
             r = libusb_submit_transfer(transfer);
         }
-        if (r == LIBUSB_ERROR_NO_DEVICE || r == LIBUSB_ERROR_NOT_FOUND) {
+        if (r == LIBUSB_ERROR_NO_DEVICE || r == LIBUSB_ERROR_NOT_FOUND || g_audioState.usbHandle == nullptr) {
             g_audioState.activeIsoTransfers.fetch_sub(1);
+            g_audioState.stallFaultReported.store(false, std::memory_order_release);
             g_audioState.stopIsoThread.store(true, std::memory_order_release);
             g_audioState.resetErrorCounters();
         } else if (r != 0) {
@@ -694,7 +763,7 @@ void LIBUSB_CALL iso_callback(struct libusb_transfer *transfer) {
             int errStreak = g_audioState.consecutiveSubmitErrors.fetch_add(1) + 1;
             if (remaining <= 0 || errStreak >= 5) {
                 g_audioState.stopIsoThread.store(true, std::memory_order_release);
-                if (g_audioState.isPlaying.load()) {
+                if (g_audioState.isPlaying.load() && g_audioState.usbHandle != nullptr) {
                     g_audioState.stallFaultReported.store(true, std::memory_order_release);
                 }
             }

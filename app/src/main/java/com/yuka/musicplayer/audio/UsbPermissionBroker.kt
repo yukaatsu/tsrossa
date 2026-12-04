@@ -18,7 +18,7 @@ internal class UsbPermissionBroker(
     private val usbManager: UsbManager,
     private val connectionManager: UsbConnectionManager,
     private val onDeviceAttached: () -> Unit,
-    private val onDeviceDetached: () -> Unit,
+    private val onDeviceDetached: (deviceName: String?, fd: Int?) -> Unit,
     private val onScanRequested: () -> Unit
 ) {
 
@@ -84,7 +84,7 @@ internal class UsbPermissionBroker(
                     }
                     UsbDiagnosticLog.log("ACTION_USB_DEVICE_DETACHED received for: ${device?.productName ?: "unknown"}")
                     if (device != null && connectionManager.isAudioDevice(device)) {
-                        val activeName = synchronized(connectionManager.usbLock) { connectionManager.openedDeviceName }
+                        val (activeName, activeFd) = connectionManager.activeDeviceIdentity()
                         if (activeName != null && device.deviceName != activeName) {
                             UsbDiagnosticLog.log(
                                 "Detached USB audio device (${device.deviceName}) is not active DAC ($activeName). Ignoring."
@@ -92,8 +92,7 @@ internal class UsbPermissionBroker(
                             return
                         }
                         UsbDiagnosticLog.log("USB Audio device detached: $device")
-                        onDeviceDetached()
-                        connectionManager.closeDevice()
+                        onDeviceDetached(activeName ?: device.deviceName, activeFd)
                     }
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> {

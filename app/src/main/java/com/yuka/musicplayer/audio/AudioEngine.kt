@@ -158,6 +158,7 @@ class AudioEngine {
     external fun clearNextTrack(): Boolean
     external fun cleanGarbage()
     external fun closeUsbDac()
+    external fun closeUsbDacForFd(expectedFd: Int)
 
     // Phase 3: Diagnostic JNI Getters
     external fun getNegotiatedBitDepth(): Int

@@ -3,6 +3,7 @@
 // Define the global engine state instances
 AudioEngineState g_audioState;
 std::mutex g_stateMutex;
+std::recursive_mutex g_usbControlMutex;
 std::queue<ControlRequest> g_controlQueue;
 std::mutex g_controlMutex;
 std::condition_variable g_controlCv;

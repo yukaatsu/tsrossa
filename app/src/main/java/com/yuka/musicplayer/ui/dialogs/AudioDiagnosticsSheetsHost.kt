@@ -100,7 +100,7 @@ internal fun AudioDiagnosticsSheetsHost(
                 isDeviceWedged = state.telemetry.isDeviceWedged,
                 uacVersion = state.telemetry.uacVersion,
                 claimedInterfaces = state.telemetry.claimedInterfaces,
-                isPlaying = state.isPlaying,
+                isPlaying = state.isPlaying && state.isDacConnected,
                 sourceBitDepth = state.telemetry.sourceBitDepth,
                 sourceSampleRate = state.telemetry.sourceSampleRate,
                 outputBitDepth = state.telemetry.outputBitDepth,

@@ -559,8 +559,12 @@ internal class PlaybackController(
             isPlaying = false,
             hasActiveTrack = state.currentTrack != null
         )
-        coroutineScope.launch(Dispatchers.IO) {
-            AudioPlayerManager.usbAudioController.forceReconnectActiveDevice()
+        if (AudioPlayerManager.isDacConnected) {
+            coroutineScope.launch(Dispatchers.IO) {
+                if (AudioPlayerManager.isDacConnected) {
+                    AudioPlayerManager.usbAudioController.forceReconnectActiveDevice()
+                }
+            }
         }
     }
 }

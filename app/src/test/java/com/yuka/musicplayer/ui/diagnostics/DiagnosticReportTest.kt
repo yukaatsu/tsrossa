@@ -326,4 +326,32 @@ class DiagnosticReportTest {
             )
         )
     }
+
+    @Test
+    fun generateDiagnosticReport_neverReportsPlayingZeroBitWhenDacDisconnected() {
+        val report = generateDiagnosticReport(
+            dacName = "No DAC Attached",
+            isDacConnected = false,
+            isDeviceWedged = false,
+            uacVersion = 0,
+            claimedInterfaces = "",
+            isPlaying = true,
+            sourceBitDepth = 0,
+            sourceSampleRate = 0,
+            outputBitDepth = 0,
+            outputSampleRate = 0,
+            negotiatedSampleRate = 0,
+            isSampleRateUnverified = false,
+            recentErrorCount = 0,
+            supportedSampleRates = "",
+            supportedBitDepths = "",
+            refusedTrackHistory = emptyList(),
+            includeLogcat = false
+        )
+
+        assertTrue(report.contains("USB Status: DISCONNECTED"))
+        assertTrue(report.contains("Stream State: STOPPED / STANDBY"))
+        assertFalse(report.contains("Stream State: PLAYING"))
+        assertFalse(report.contains("0-Bit / 0.0 kHz"))
+    }
 }

@@ -15,6 +15,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 object AudioPlayerManager {
     lateinit var audioEngine: AudioEngine
@@ -22,8 +24,14 @@ object AudioPlayerManager {
     private var appContext: Context? = null
     private val playbackScopeJob = SupervisorJob()
     internal val playbackScope = CoroutineScope(playbackScopeJob + Dispatchers.Main.immediate)
+    private val usbTeardownExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "tsrossa-usb-teardown")
+    }
+    private val usbSessionGen = AtomicLong(0L)
 
     internal val sessionStore = PlaybackSessionStore()
+
+    internal fun nextUsbSessionGen(): Long = usbSessionGen.incrementAndGet()
 
     @Volatile
     var isInitialized = false
@@ -133,7 +141,7 @@ object AudioPlayerManager {
             },
             onBootReady = { isInitialized = true },
             onDacReady = { dacName -> onDacReady?.invoke(dacName) },
-            onDacDetached = { handleDacDetached() },
+            onDacDetached = { deviceName, fd -> handleDacDetached(deviceName, fd) },
             onStateChanged = { notifyStateChanged() }
         )
     }
@@ -194,15 +202,30 @@ object AudioPlayerManager {
         onSeekTo?.invoke(seconds)
     }
 
-    fun handleDacDetached() {
+    fun handleDacDetached(detachedDeviceName: String? = null, detachedFd: Int? = null) {
+        val detachGen = usbSessionGen.get()
         PlaybackActivityRecorder.onPlaybackStopped(completed = false)
         activeDacIdentity = null
         PhoneSpeakerRoutingCoordinator.onDacDisconnected(appContext)
-        audioEngine.closeUsbDac()
-        audioEngine.pauseAudio()
+        if (::audioEngine.isInitialized) {
+            runCatching { audioEngine.pauseAudio() }
+        }
         sessionStore.update { it.copy(isPlaying = false, isDacConnected = false) }
         notifyStateChanged()
         onDacDetached?.invoke()
+        usbTeardownExecutor.execute {
+            val sameSession = (usbSessionGen.get() == detachGen)
+            if (::audioEngine.isInitialized && (sameSession || detachedFd != null)) {
+                runCatching { audioEngine.closeUsbDacForFd(detachedFd ?: -1) }
+            }
+            if (::usbAudioController.isInitialized) {
+                if (detachedDeviceName != null || detachedFd != null) {
+                    usbAudioController.closeDeviceIfMatches(detachedDeviceName, detachedFd)
+                } else if (usbSessionGen.get() == detachGen) {
+                    usbAudioController.closeDevice()
+                }
+            }
+        }
     }
 
     fun handleDacAttached() {

@@ -115,6 +115,13 @@ void close_usb_dac_internal() {
     }
 }
 
+void close_usb_dac_if_fd_matches_internal(int expected_fd) {
+    if (expected_fd >= 0 && g_audioState.usbFd != expected_fd) {
+        return;
+    }
+    close_usb_dac_internal();
+}
+
 bool init_usb_dac_internal(int fd) {
     char dbg[512];
     snprintf(dbg, sizeof(dbg), "=== initUsbDac(FD=%d) START ===", fd);
@@ -363,8 +370,8 @@ bool init_usb_dac_internal(int fd) {
         g_audioState.clockSourceId.store(chosenCs.id);
         g_audioState.clockSourceProgrammable.store((chosenCs.bmControls & 0x03) != 0);
         snprintf(dbg, sizeof(dbg),
-                 "UAC2 AudioControl resolved: clockSourceId=%d (total=%zu, inClk=%d, outClk=%d), featureUnitId=%d (total=%zu)",
-                 chosenCs.id, clockSources.size(), playbackInputClockId, playbackOutputClockId,
+                 "UAC2 AudioControl resolved: clockSourceId=%d bmControls=0x%02X (total=%zu, inClk=%d, outClk=%d), featureUnitId=%d (total=%zu)",
+                 chosenCs.id, chosenCs.bmControls, clockSources.size(), playbackInputClockId, playbackOutputClockId,
                  g_audioState.featureUnitId.load(), featureUnits.size());
         record_usb_diag(dbg);
     }
@@ -513,41 +520,64 @@ bool init_usb_dac_internal(int fd) {
     }
 
     if (g_audioState.uacVersion.load() == 2 && g_audioState.clockSourceId != -1) {
+        std::lock_guard<std::recursive_mutex> usbCtrlLock(g_usbControlMutex);
         if (g_audioState.clockSelectorId.load() != -1) {
             uint8_t pin = (uint8_t)g_audioState.clockSelectorPin.load();
             libusb_control_transfer(g_audioState.usbHandle, 0x21, 0x01, (0x01 << 8),
                                     (g_audioState.clockSelectorId.load() << 8) | g_audioState.acInterfaceNum.load(), &pin, 1, 500);
         }
-        auto query_clock_rates = [&](int clkId, std::set<uint32_t> &outRates) -> bool {
-            unsigned char range_buf[256] = {0}; int r = -1;
-            for (int retry = 0; retry < 3; retry++) {
-                r = libusb_control_transfer(g_audioState.usbHandle, 0xA1, 0x02, (0x01 << 8),
-                                            (clkId << 8) | g_audioState.acInterfaceNum.load(), range_buf, sizeof(range_buf), 1000);
-                if (r >= 2) break;
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            }
-            if (r >= 2) {
-                int num_subranges = range_buf[0] | (range_buf[1] << 8);
-                for (int s = 0; s < num_subranges; s++) {
-                    int offset = 2 + (s * 12);
-                    if (offset + 11 < r) {
-                        uint32_t sr_min = range_buf[offset] | (range_buf[offset+1] << 8) | (range_buf[offset+2] << 16) | (range_buf[offset+3] << 24);
-                        uint32_t sr_max = range_buf[offset+4] | (range_buf[offset+5] << 8) | (range_buf[offset+6] << 16) | (range_buf[offset+7] << 24);
-                        uint32_t sr_res = range_buf[offset+8] | (range_buf[offset+9] << 8) | (range_buf[offset+10] << 16) | (range_buf[offset+11] << 24);
-                        if (sr_res == 0 || sr_min == sr_max) { if (sr_min > 0) outRates.insert(sr_min); }
-                        else if (sr_res <= 100) {
-                            static const uint32_t std_rates[] = {44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000, 705600, 768000};
-                            for (uint32_t rate : std_rates) if (rate >= sr_min && rate <= sr_max) outRates.insert(rate);
-                            if (sr_min > 0) outRates.insert(sr_min); if (sr_max > 0) outRates.insert(sr_max);
-                        } else {
-                            for (uint32_t freq = sr_min; freq <= sr_max; freq += sr_res) if (freq > 0) outRates.insert(freq);
-                            if (sr_max > 0) outRates.insert(sr_max);
-                        }
+        auto parse_uac2_range_buf = [&](const unsigned char *range_buf, int r, std::set<uint32_t> &outRates) -> int {
+            if (r < 2) return 0;
+            int num_subranges = range_buf[0] | (range_buf[1] << 8);
+            for (int s = 0; s < num_subranges; s++) {
+                int offset = 2 + (s * 12);
+                if (offset + 11 < r) {
+                    uint32_t sr_min = range_buf[offset] | (range_buf[offset+1] << 8) | (range_buf[offset+2] << 16) | (range_buf[offset+3] << 24);
+                    uint32_t sr_max = range_buf[offset+4] | (range_buf[offset+5] << 8) | (range_buf[offset+6] << 16) | (range_buf[offset+7] << 24);
+                    uint32_t sr_res = range_buf[offset+8] | (range_buf[offset+9] << 8) | (range_buf[offset+10] << 16) | (range_buf[offset+11] << 24);
+                    if (sr_res == 0 || sr_min == sr_max) { if (sr_min > 0) outRates.insert(sr_min); }
+                    else if (sr_res <= 100) {
+                        static const uint32_t std_rates[] = {44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000, 705600, 768000};
+                        for (uint32_t rate : std_rates) if (rate >= sr_min && rate <= sr_max) outRates.insert(rate);
+                        if (sr_min > 0) outRates.insert(sr_min); if (sr_max > 0) outRates.insert(sr_max);
+                    } else {
+                        for (uint32_t freq = sr_min; freq <= sr_max; freq += sr_res) if (freq > 0) outRates.insert(freq);
+                        if (sr_max > 0) outRates.insert(sr_max);
                     }
                 }
-                return !outRates.empty();
             }
-            return false;
+            return num_subranges;
+        };
+        auto query_clock_rates = [&](int clkId, std::set<uint32_t> &outRates) -> bool {
+            unsigned char range_buf[256] = {0};
+            int r = -1;
+            int num_subranges = 0;
+            for (int retry = 0; retry < 2; retry++) {
+                r = libusb_control_transfer(g_audioState.usbHandle, 0xA1, 0x02, (0x01 << 8),
+                                            (clkId << 8) | g_audioState.acInterfaceNum.load(), range_buf, sizeof(range_buf), 1000);
+                if (r >= 2 || r == LIBUSB_ERROR_NO_DEVICE || r == LIBUSB_ERROR_PIPE || r == LIBUSB_ERROR_INVALID_PARAM) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
+            if (r < 2 && r != LIBUSB_ERROR_NO_DEVICE) {
+                unsigned char hdr[2] = {0, 0};
+                int rHdr = libusb_control_transfer(g_audioState.usbHandle, 0xA1, 0x02, (0x01 << 8),
+                                                   (clkId << 8) | g_audioState.acInterfaceNum.load(), hdr, 2, 1000);
+                if (rHdr == 2) {
+                    int expectedSubranges = hdr[0] | (hdr[1] << 8);
+                    int reqLen = std::min<int>(sizeof(range_buf), 2 + expectedSubranges * 12);
+                    if (reqLen > 2) {
+                        r = libusb_control_transfer(g_audioState.usbHandle, 0xA1, 0x02, (0x01 << 8),
+                                                    (clkId << 8) | g_audioState.acInterfaceNum.load(), range_buf, reqLen, 1000);
+                    }
+                }
+            }
+            if (r >= 2) {
+                num_subranges = parse_uac2_range_buf(range_buf, r, outRates);
+            }
+            snprintf(dbg, sizeof(dbg), "UAC2 Clock RANGE(clk=%d): res=%d subranges=%d parsedRates=%zu",
+                     clkId, r, num_subranges, outRates.size());
+            record_usb_diag(dbg);
+            return !outRates.empty();
         };
         if (query_clock_rates(g_audioState.clockSourceId.load(), sampleRateSet)) g_audioState.sampleRateQuerySuccess = true;
         else for (const auto &cs : clockSources) {
@@ -555,14 +585,40 @@ bool init_usb_dac_internal(int fd) {
                 g_audioState.clockSourceId.store(cs.id);
                 g_audioState.clockSourceProgrammable.store((cs.bmControls & 0x03) != 0);
                 g_audioState.sampleRateQuerySuccess = true;
+                snprintf(dbg, sizeof(dbg), "UAC2 Clock fallback selected clk=%d (bmControls=0x%02X)", cs.id, cs.bmControls);
+                record_usb_diag(dbg);
                 break;
             }
+        }
+        if (!g_audioState.sampleRateQuerySuccess) {
+            uint8_t curBuf[4] = {0};
+            int rCur = libusb_control_transfer(g_audioState.usbHandle, 0xA1, 0x01, (0x01 << 8),
+                                               (g_audioState.clockSourceId.load() << 8) | g_audioState.acInterfaceNum.load(), curBuf, 4, 500);
+            uint32_t curSr = (rCur >= 4) ? (curBuf[0] | (curBuf[1] << 8) | (curBuf[2] << 16) | (curBuf[3] << 24)) : 0;
+            if (curSr > 0) g_audioState.lastKnownGoodSampleRate.store(curSr);
+            snprintf(dbg, sizeof(dbg), "UAC2 Clock RANGE unavailable; GET_CUR(clk=%d) res=%d sr=%u",
+                     g_audioState.clockSourceId.load(), rCur, curSr);
+            record_usb_diag(dbg);
         }
     } else if (g_audioState.uacVersion.load() == 1 && !sampleRateSet.empty()) {
         g_audioState.sampleRateQuerySuccess = true;
     }
 
-    { std::lock_guard<std::mutex> lock(g_stateMutex); g_audioState.supportedSampleRates.assign(sampleRateSet.begin(), sampleRateSet.end()); }
+    {
+        std::lock_guard<std::mutex> lock(g_stateMutex);
+        g_audioState.supportedSampleRates.assign(sampleRateSet.begin(), sampleRateSet.end());
+    }
+    {
+        std::string rateListStr;
+        for (uint32_t r : sampleRateSet) {
+            if (!rateListStr.empty()) rateListStr += ",";
+            rateListStr += std::to_string(r);
+            if (rateListStr.size() > 140) { rateListStr += ",..."; break; }
+        }
+        snprintf(dbg, sizeof(dbg), "SampleRates: querySuccess=%d, count=%zu [%s]",
+                 g_audioState.sampleRateQuerySuccess ? 1 : 0, sampleRateSet.size(), rateListStr.c_str());
+        record_usb_diag(dbg);
+    }
     libusb_free_config_descriptor(config);
 
     if (std::find(g_audioState.claimedInterfaces.begin(), g_audioState.claimedInterfaces.end(), as_interface) == g_audioState.claimedInterfaces.end()) {

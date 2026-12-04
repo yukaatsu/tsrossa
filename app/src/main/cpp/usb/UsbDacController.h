@@ -27,6 +27,7 @@ int resolve_effective_usb_speed(
 
 bool init_usb_dac_internal(int fd);
 void close_usb_dac_internal();
+void close_usb_dac_if_fd_matches_internal(int expected_fd);
 void control_thread_func();
 bool dispatch_jni_playback_event(const ControlRequest &req);
 
@@ -36,16 +37,18 @@ bool is_hardware_volume_enabled();
 void handle_set_volume_request(const ControlRequest &req);
 void probe_hardware_volume_range();
 bool select_best_altsetting(int source_bytes, AltSettingInfo &out_alt);
+std::vector<AltSettingInfo> select_ranked_altsettings(int source_bytes);
 int activate_streaming_altsetting_with_retry(
     int iface_num,
     int altsetting,
     int &out_ioctl_res,
     int &out_ioctl_errno
 );
-void negotiate_usb_format_and_clock(
+bool negotiate_usb_format_and_clock(
     const AltSettingInfo &selected_alt,
     uint32_t newSampleRate,
-    bool &out_altsetting_changed
+    bool &out_altsetting_changed,
+    bool allow_usb_reset = true
 );
 bool should_prefer_high_precision_altsetting(
     bool peq_active,

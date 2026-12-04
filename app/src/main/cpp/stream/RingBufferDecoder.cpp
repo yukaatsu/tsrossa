@@ -156,9 +156,11 @@ void apply_pending_seek_before_start(uint32_t sr, uint64_t totalFrames, uint64_t
     double pendingSeek = g_audioState.pendingSeekSeconds.exchange(-1.0);
     if (pendingSeek < 0.0 || sr == 0 || totalFrames == 0) return;
     uint64_t seekFrame = static_cast<uint64_t>(pendingSeek * static_cast<double>(sr));
-    uint64_t safetyTail = std::min<uint64_t>(sr / 4, (totalFrames > 1) ? (totalFrames - 1) : 0);
-    uint64_t maxSafeFrame = (totalFrames > safetyTail && safetyTail > 0) ? (totalFrames - safetyTail) : (totalFrames - 1);
-    if (seekFrame > maxSafeFrame) seekFrame = maxSafeFrame;
+    if (totalFrames != kUnknownTotalFrames) {
+        uint64_t safetyTail = std::min<uint64_t>(sr / 4, (totalFrames > 1) ? (totalFrames - 1) : 0);
+        uint64_t maxSafeFrame = (totalFrames > safetyTail && safetyTail > 0) ? (totalFrames - safetyTail) : (totalFrames - 1);
+        if (seekFrame > maxSafeFrame) seekFrame = maxSafeFrame;
+    }
 
     std::lock_guard<std::mutex> dlock(g_audioState.decoderMutex);
     g_audioState.seekGeneration.fetch_add(1, std::memory_order_acq_rel);
@@ -199,7 +201,8 @@ bool prepare_next_track_internal(const std::string &path) {
     if (channels <= 0) channels = 2;
 
     uint64_t maxNextFrames = MAX_NEXT_RING_BUFFER_BYTES / ((uint64_t)channels * sizeof(int32_t));
-    uint64_t targetCapacityFrames = std::min(totalFrames, maxNextFrames);
+    const bool unknownTotalFrames = (totalFrames == 0);
+    uint64_t targetCapacityFrames = unknownTotalFrames ? maxNextFrames : std::min(totalFrames, maxNextFrames);
 
     std::vector<int32_t> tempBuffer;
     try {
@@ -224,9 +227,14 @@ bool prepare_next_track_internal(const std::string &path) {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
 
-    if (g_audioState.prepareNextGen.load() != myGen) {
+    if (framesRead == 0 || g_audioState.prepareNextGen.load() != myGen) {
         if (nextDecoder != nullptr) nextDecoder->close();
         return false;
+    }
+    if (unknownTotalFrames) {
+        totalFrames = (framesRead < targetCapacityFrames)
+            ? static_cast<uint64_t>(framesRead)
+            : kUnknownTotalFrames;
     }
 
     std::unique_lock<std::mutex> lock(g_apiMutex, std::defer_lock);
@@ -311,9 +319,11 @@ bool seek_to_internal(double targetSeconds) {
     }
 
     uint64_t targetFrame = static_cast<uint64_t>(targetSeconds * static_cast<double>(sr));
-    uint64_t safetyTail = std::min<uint64_t>(sr / 4, (total > 1) ? (total - 1) : 0);
-    uint64_t maxSafeFrame = (total > safetyTail && safetyTail > 0) ? (total - safetyTail) : (total - 1);
-    if (targetFrame > maxSafeFrame) targetFrame = maxSafeFrame;
+    if (total != kUnknownTotalFrames) {
+        uint64_t safetyTail = std::min<uint64_t>(sr / 4, (total > 1) ? (total - 1) : 0);
+        uint64_t maxSafeFrame = (total > safetyTail && safetyTail > 0) ? (total - safetyTail) : (total - 1);
+        if (targetFrame > maxSafeFrame) targetFrame = maxSafeFrame;
+    }
 
     {
         std::lock_guard<std::mutex> lock(g_audioState.decoderMutex);

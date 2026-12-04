@@ -22,6 +22,10 @@ internal class UsbConnectionManager(
 
     fun isConnected(): Boolean = synchronized(usbLock) { usbDeviceConnection != null }
 
+    fun activeDeviceIdentity(): Pair<String?, Int?> = synchronized(usbLock) {
+        openedDeviceName to usbDeviceConnection?.fileDescriptor
+    }
+
     fun isAudioDevice(device: UsbDevice): Boolean {
         for (i in 0 until device.interfaceCount) {
             if (device.getInterface(i).interfaceClass == UsbConstants.USB_CLASS_AUDIO) {
@@ -127,6 +131,15 @@ internal class UsbConnectionManager(
             } else if (logDetails) {
                 UsbDiagnosticLog.log("  Iface ${iface.id} (cls=$cls sub=$sub) non-audio interface skipped")
             }
+        }
+    }
+
+    fun closeDeviceIfMatches(expectedDeviceName: String?, expectedFd: Int?) {
+        synchronized(usbLock) {
+            val currentConn = usbDeviceConnection ?: return
+            if (expectedDeviceName != null && openedDeviceName != expectedDeviceName) return
+            if (expectedFd != null && currentConn.fileDescriptor != expectedFd) return
+            closeDevice()
         }
     }
 

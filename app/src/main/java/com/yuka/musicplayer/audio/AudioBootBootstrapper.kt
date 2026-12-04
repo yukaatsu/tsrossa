@@ -49,7 +49,7 @@ internal object AudioBootBootstrapper {
         onPrefsLoaded: (InitialDspPrefsSnapshot) -> Unit,
         onBootReady: () -> Unit,
         onDacReady: (String) -> Unit,
-        onDacDetached: () -> Unit,
+        onDacDetached: (deviceName: String?, fd: Int?) -> Unit,
         onStateChanged: () -> Unit
     ) {
         if (!initStarted.compareAndSet(false, true)) return
@@ -150,10 +150,11 @@ internal object AudioBootBootstrapper {
         usbAudioController: UsbAudioController,
         sessionStore: PlaybackSessionStore,
         onDacReady: (String) -> Unit,
-        onDacDetached: () -> Unit,
+        onDacDetached: (deviceName: String?, fd: Int?) -> Unit,
         onStateChanged: () -> Unit
     ) {
         usbAudioController.onDeviceReady = { fd ->
+            AudioPlayerManager.nextUsbSessionGen()
             UsbAudioController.log("AudioPlayerManager onDeviceReady: calling audioEngine.initUsbDac(FD=$fd)")
             val connected = audioEngine.initUsbDac(fd)
             sessionStore.update { it.copy(isDacConnected = connected) }
@@ -188,9 +189,9 @@ internal object AudioBootBootstrapper {
             onStateChanged()
         }
 
-        usbAudioController.onDeviceDetached = {
+        usbAudioController.onDeviceDetached = { deviceName, fd ->
             Log.w("AudioPlayerManager", "USB DAC physically detached. Handling safe teardown.")
-            onDacDetached()
+            onDacDetached(deviceName, fd)
         }
     }
 }

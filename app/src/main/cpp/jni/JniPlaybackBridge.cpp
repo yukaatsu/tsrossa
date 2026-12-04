@@ -25,6 +25,12 @@ Java_com_yuka_musicplayer_audio_AudioEngine_closeUsbDac(JNIEnv *env, jobject thi
     close_usb_dac_internal();
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_yuka_musicplayer_audio_AudioEngine_closeUsbDacForFd(JNIEnv *env, jobject thiz, jint expectedFd) {
+    ApiMutexLock lock(__func__);
+    close_usb_dac_if_fd_matches_internal(static_cast<int>(expectedFd));
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_com_yuka_musicplayer_audio_AudioEngine_playAudio(JNIEnv *env, jobject thiz, jstring filePath) {
     ApiMutexLock lock(__func__);

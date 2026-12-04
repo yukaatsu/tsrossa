@@ -92,4 +92,15 @@ class TrackPlaybackLoaderTest {
         assertTrue(shouldReconcilePlayingState(uiPlaying = false, nativePlaying = true, hasTrack = true, isTransitionInFlight = false))
         assertTrue(shouldReconcilePlayingState(uiPlaying = false, nativePlaying = true, hasTrack = true, isTransitionInFlight = true))
     }
+
+    @Test
+    fun `shouldRetryUsbNegotiationFailure retries only for active -3 negotiation errors while DAC stays connected`() {
+        assertTrue(shouldRetryUsbNegotiationFailure(resultCode = -3, isCurrentRequest = true, isDacConnected = true))
+        assertFalse(shouldRetryUsbNegotiationFailure(resultCode = -3, isCurrentRequest = true, isDacConnected = false))
+        assertFalse(shouldRetryUsbNegotiationFailure(resultCode = -3, isCurrentRequest = false, isDacConnected = true))
+        assertFalse(shouldRetryUsbNegotiationFailure(resultCode = -1, isCurrentRequest = true, isDacConnected = true))
+        assertFalse(shouldRetryUsbNegotiationFailure(resultCode = -2, isCurrentRequest = true, isDacConnected = true))
+        assertFalse(shouldRetryUsbNegotiationFailure(resultCode = -4, isCurrentRequest = true, isDacConnected = true))
+        assertFalse(shouldRetryUsbNegotiationFailure(resultCode = 0, isCurrentRequest = true, isDacConnected = true))
+    }
 }
