@@ -104,12 +104,24 @@ internal fun OtoMorphingSharedElementsLayer(
         )
     }
 
-    val defaultHeroMeta = remember(sheetWidthPx, sheetHeightPx, defaultHero, controlMetrics, density.density) {
+    val defaultHeroMeta = remember(
+        sheetWidthPx,
+        sheetHeightPx,
+        defaultHero,
+        controlMetrics,
+        density.density,
+        isLyricsVisible,
+        statusBarTopPx
+    ) {
         val padPx = with(density) { 28.dp.toPx() }
         val infoReservedPx = with(density) { 44.dp.toPx() }
         val widthPx = (sheetWidthPx - padPx * 2f - infoReservedPx).coerceAtLeast(160f)
-        val estimatedTop = (defaultHero.top + defaultHero.size + with(density) { 16.dp.toPx() })
-            .coerceAtMost(sheetHeightPx * 0.58f)
+        val estimatedTop = if (isLyricsVisible) {
+            statusBarTopPx + with(density) { 64.dp.toPx() }
+        } else {
+            (defaultHero.top + defaultHero.size + with(density) { 16.dp.toPx() })
+                .coerceAtMost(sheetHeightPx * 0.58f)
+        }
         MorphMetaRect(
             left = padPx,
             top = estimatedTop,
@@ -274,25 +286,38 @@ internal fun OtoMorphingSharedElementsLayer(
                 }
             }
 
+            fun resolveMorphMetaTop(
+                p: Float,
+                miniMeta: MorphMetaRect,
+                heroMeta: MorphMetaRect,
+                metaFrame: MorphMetaFrame,
+                mini: MorphRect,
+                hero: MorphRect
+            ): Float = if (currentIsLyricsVisible) {
+                metaFrame.top
+            } else {
+                val artFrame = OtoSheetChoreography.computeMorphArtworkFrame(p = p, mini = mini, hero = hero)
+                OtoSheetChoreography.computeCollisionSafeMorphMetaTop(
+                    p = p,
+                    miniMeta = miniMeta,
+                    heroMeta = heroMeta,
+                    artFrame = artFrame,
+                    heroArtSizePx = hero.size,
+                    clearancePx = artClearancePx
+                )
+            }
+
             titlePlaceable?.placeWithLayer(0, 0) {
                 val p = currentProgressProvider().coerceIn(0f, 1f)
                 val mini = boundsHolder.miniRect ?: defaultMini
                 val hero = boundsHolder.heroRect ?: defaultHero
-                val artFrame = OtoSheetChoreography.computeMorphArtworkFrame(p = p, mini = mini, hero = hero)
                 val miniMeta = boundsHolder.miniMetaRect ?: defaultMiniMeta
                 val heroMeta = boundsHolder.heroMetaRect ?: defaultHeroMeta
                 val metaFrame = OtoSheetChoreography.computeMorphMetaFrame(p = p, mini = miniMeta, hero = heroMeta)
                 if (!metaFrame.visible) {
                     alpha = 0f
                 } else {
-                    val safeTop = OtoSheetChoreography.computeCollisionSafeMorphMetaTop(
-                        p = p,
-                        miniMeta = miniMeta,
-                        heroMeta = heroMeta,
-                        artFrame = artFrame,
-                        heroArtSizePx = hero.size,
-                        clearancePx = artClearancePx
-                    )
+                    val safeTop = resolveMorphMetaTop(p, miniMeta, heroMeta, metaFrame, mini, hero)
                     val titleScale = (metaFrame.titleFontSizeSp / heroTitleSp).coerceIn(0.35f, 1.5f)
                     val startX = miniMeta.left
                     val endX = if (heroMeta.centered) {
@@ -313,7 +338,6 @@ internal fun OtoMorphingSharedElementsLayer(
                 val p = currentProgressProvider().coerceIn(0f, 1f)
                 val mini = boundsHolder.miniRect ?: defaultMini
                 val hero = boundsHolder.heroRect ?: defaultHero
-                val artFrame = OtoSheetChoreography.computeMorphArtworkFrame(p = p, mini = mini, hero = hero)
                 val miniMeta = boundsHolder.miniMetaRect ?: defaultMiniMeta
                 val heroMeta = boundsHolder.heroMetaRect ?: defaultHeroMeta
                 val metaFrame = OtoSheetChoreography.computeMorphMetaFrame(p = p, mini = miniMeta, hero = heroMeta)
@@ -321,14 +345,7 @@ internal fun OtoMorphingSharedElementsLayer(
                 if (!metaFrame.visible || fadeOut <= 0.001f) {
                     alpha = 0f
                 } else {
-                    val safeTop = OtoSheetChoreography.computeCollisionSafeMorphMetaTop(
-                        p = p,
-                        miniMeta = miniMeta,
-                        heroMeta = heroMeta,
-                        artFrame = artFrame,
-                        heroArtSizePx = hero.size,
-                        clearancePx = artClearancePx
-                    )
+                    val safeTop = resolveMorphMetaTop(p, miniMeta, heroMeta, metaFrame, mini, hero)
                     val titleScale = (metaFrame.titleFontSizeSp / heroTitleSp).coerceIn(0.35f, 1.5f)
                     val artistScale = (metaFrame.artistFontSizeSp / heroArtistSp).coerceIn(0.35f, 1.5f)
                     val titleVisualH = (titlePlaceable?.height ?: 0) * titleScale
@@ -351,7 +368,6 @@ internal fun OtoMorphingSharedElementsLayer(
                 val p = currentProgressProvider().coerceIn(0f, 1f)
                 val mini = boundsHolder.miniRect ?: defaultMini
                 val hero = boundsHolder.heroRect ?: defaultHero
-                val artFrame = OtoSheetChoreography.computeMorphArtworkFrame(p = p, mini = mini, hero = hero)
                 val miniMeta = boundsHolder.miniMetaRect ?: defaultMiniMeta
                 val heroMeta = boundsHolder.heroMetaRect ?: defaultHeroMeta
                 val metaFrame = OtoSheetChoreography.computeMorphMetaFrame(p = p, mini = miniMeta, hero = heroMeta)
@@ -359,14 +375,7 @@ internal fun OtoMorphingSharedElementsLayer(
                 if (!metaFrame.visible || fadeIn <= 0.001f) {
                     alpha = 0f
                 } else {
-                    val safeTop = OtoSheetChoreography.computeCollisionSafeMorphMetaTop(
-                        p = p,
-                        miniMeta = miniMeta,
-                        heroMeta = heroMeta,
-                        artFrame = artFrame,
-                        heroArtSizePx = hero.size,
-                        clearancePx = artClearancePx
-                    )
+                    val safeTop = resolveMorphMetaTop(p, miniMeta, heroMeta, metaFrame, mini, hero)
                     val titleScale = (metaFrame.titleFontSizeSp / heroTitleSp).coerceIn(0.35f, 1.5f)
                     val artistScale = (metaFrame.artistFontSizeSp / heroArtistSp).coerceIn(0.35f, 1.5f)
                     val titleVisualH = (titlePlaceable?.height ?: 0) * titleScale

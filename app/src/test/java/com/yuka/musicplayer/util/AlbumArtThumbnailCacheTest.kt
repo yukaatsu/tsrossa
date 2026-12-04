@@ -183,4 +183,28 @@ class AlbumArtThumbnailCacheTest {
         AlbumArtThumbnailCache.clearCache()
         assertFalse(AlbumArtThumbnailCache.isKnownMissingArt(missingPath))
     }
+
+    @Test
+    fun testListThumbnailBatchCoordinator_prioritizesMostRecentVisibleAndPreservesRequeued() = runBlocking {
+        AlbumArtThumbnailCache.clearCache()
+        val coordinator = com.yuka.musicplayer.ui.components.ListThumbnailBatchCoordinator()
+        coordinator.registerMissing("/music/old_1.flac", 100L)
+        coordinator.registerMissing("/music/old_2.flac", 200L)
+        coordinator.registerMissing("/music/visible_latest.flac", 300L)
+
+        val drained = coordinator.drainPendingLifo(maxCount = 2)
+        assertEquals(2, drained.size)
+        assertEquals("/music/visible_latest.flac", drained[0].first)
+        assertEquals("/music/old_2.flac", drained[1].first)
+
+        // Remaining request should still be drainable
+        val rem = coordinator.drainPendingLifo(maxCount = 4)
+        assertEquals(listOf("/music/old_1.flac" to 100L), rem)
+
+        // Cold requeue preserves LIFO order safely and disk fast-path handles missing files without throwing
+        coordinator.requeueCold(listOf("/music/b.flac" to 2L, "/music/a.flac" to 1L))
+        val coldDrained = coordinator.drainColdLifo(maxCount = 4)
+        assertEquals("/music/b.flac", coldDrained.first().first)
+        assertNull(AlbumArtThumbnailCache.loadDiskCachedThumbnailOnly("/nonexistent/disk_only.flac"))
+    }
 }

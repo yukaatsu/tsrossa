@@ -85,117 +85,130 @@ internal fun NowPlayingGestureOverlay(
                     var totalDx = 0f
                     var axis = 0 // 0 = undecided, 2 = vertical (own)
                     var wasCancelled = false
+                    var handledGestureEnd = false
 
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                        if (!change.pressed) {
-                            break
-                        }
-                        if (change.isConsumed) {
-                            wasCancelled = true
-                            break
-                        }
-
-                        val localDelta = change.positionChange()
-                        val coords = gestureHostCoordsRef.value?.takeIf { it.isAttached }
-                        val winY = coords?.localToWindow(change.position)?.y
-                        val rawDy = if (winY != null) {
-                            rawYTracker.update(winY)
-                        } else {
-                            rawYTracker.update(startWinY + rawYTracker.cumulativeDeltaY + localDelta.y)
-                        }
-
-                        totalDx += localDelta.x
-                        val totalDy = rawYTracker.cumulativeDeltaY
-                        velocityTracker.addPosition(change.uptimeMillis, Offset(0f, totalDy))
-
-                        if (abs(rawDy) > 0.5f) {
-                            lastDragDelta = rawDy
-                        }
-
-                        if (axis == 0 && (abs(totalDx) > slopPx || abs(totalDy) > slopPx)) {
-                            if (abs(totalDx) > abs(totalDy)) {
-                                // Yield horizontal gestures to scrubbers and volume sliders.
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            if (!change.pressed) {
                                 break
+                            }
+                            if (change.isConsumed) {
+                                wasCancelled = true
+                                break
+                            }
+
+                            val localDelta = change.positionChange()
+                            val coords = gestureHostCoordsRef.value?.takeIf { it.isAttached }
+                            val winY = coords?.localToWindow(change.position)?.y
+                            val rawDy = if (winY != null) {
+                                rawYTracker.update(winY)
                             } else {
-                                axis = 2
+                                rawYTracker.update(startWinY + rawYTracker.cumulativeDeltaY + localDelta.y)
+                            }
+
+                            totalDx += localDelta.x
+                            val totalDy = rawYTracker.cumulativeDeltaY
+                            velocityTracker.addPosition(change.uptimeMillis, Offset(0f, totalDy))
+
+                            if (abs(rawDy) > 0.5f) {
+                                lastDragDelta = rawDy
+                            }
+
+                            if (axis == 0 && (abs(totalDx) > slopPx || abs(totalDy) > slopPx)) {
+                                if (abs(totalDx) > abs(totalDy)) {
+                                    // Yield horizontal gestures to scrubbers and volume sliders.
+                                    break
+                                } else {
+                                    axis = 2
+                                }
+                            }
+
+                            if (axis == 2) {
+                                change.consume()
+                                if (gestureDirection == 0) {
+                                    gestureDirection = if (totalDy < 0f) -1 else 1
+                                }
+                                val deltaToApply = rawDy
+                                when (gestureDirection) {
+                                    1 -> {
+                                        currentOnQueueDragFractionChanged(0f)
+                                        queueDragPx = 0f
+                                        currentOnSheetVerticalDragDelta?.invoke(deltaToApply)
+                                    }
+                                    -1 -> {
+                                        val nextQueuePx = (queueDragPx - deltaToApply).coerceAtLeast(0f)
+                                        queueDragPx = nextQueuePx
+                                        val safeQueueTravelPx = (screenHeightPx * 0.42f).coerceAtLeast(1f)
+                                        val fraction = (nextQueuePx / safeQueueTravelPx).coerceIn(0f, 1f)
+                                        currentOnQueueDragFractionChanged(fraction)
+                                    }
+                                }
                             }
                         }
 
-                        if (axis == 2) {
-                            change.consume()
-                            if (gestureDirection == 0) {
-                                gestureDirection = if (totalDy < 0f) -1 else 1
-                            }
-                            val deltaToApply = rawDy
-                            when (gestureDirection) {
-                                1 -> {
-                                    currentOnQueueDragFractionChanged(0f)
-                                    queueDragPx = 0f
-                                    currentOnSheetVerticalDragDelta?.invoke(deltaToApply)
-                                }
-                                -1 -> {
-                                    val nextQueuePx = (queueDragPx - deltaToApply).coerceAtLeast(0f)
-                                    queueDragPx = nextQueuePx
-                                    val safeQueueTravelPx = (screenHeightPx * 0.42f).coerceAtLeast(1f)
-                                    val fraction = (nextQueuePx / safeQueueTravelPx).coerceIn(0f, 1f)
-                                    currentOnQueueDragFractionChanged(fraction)
-                                }
-                            }
-                        }
-                    }
-
-                    val rawVelocityY = velocityTracker.calculateVelocity().y
-                    val safeVelocityY = if (rawVelocityY.isFinite()) rawVelocityY else 0f
-                    val cumulativeDragY = rawYTracker.cumulativeDeltaY
-                    if (wasCancelled) {
-                        val wasCollapse = gestureDirection == 1
-                        val wasQueueDrag = gestureDirection == -1
-                        if (wasQueueDrag) {
-                            val dragEndCb = currentOnQueueDragEnd
-                            if (dragEndCb != null) {
-                                dragEndCb(0f, 0f, false)
-                            } else {
-                                currentOnQueueDragFractionChanged(0f)
-                            }
-                        } else {
-                            currentOnQueueDragFractionChanged(0f)
-                        }
-                        if (wasCollapse) {
-                            currentOnSheetVerticalDragCancel?.invoke()
-                        }
-                    } else {
-                        when (gestureDirection) {
-                            1 -> {
-                                val dragEnd = currentOnSheetVerticalDragEnd
-                                if (dragEnd != null) {
-                                    currentOnQueueDragFractionChanged(0f)
-                                    dragEnd(safeVelocityY)
-                                } else if (cumulativeDragY > 110f && lastDragDelta >= -1.5f) {
-                                    currentOnQueueDragFractionChanged(0f)
-                                    currentOnCollapse?.invoke()
-                                }
-                            }
-                            -1 -> {
-                                val safeQueueTravelPx = (screenHeightPx * 0.42f).coerceAtLeast(1f)
-                                val queueFraction = (queueDragPx / safeQueueTravelPx).coerceIn(0f, 1f)
-                                val shouldOpen = queueFraction > 0.22f || safeVelocityY < -650f
-                                if (shouldOpen) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                }
+                        val rawVelocityY = velocityTracker.calculateVelocity().y
+                        val safeVelocityY = if (rawVelocityY.isFinite()) rawVelocityY else 0f
+                        val cumulativeDragY = rawYTracker.cumulativeDeltaY
+                        if (wasCancelled) {
+                            handledGestureEnd = true
+                            val wasCollapse = gestureDirection == 1
+                            val wasQueueDrag = gestureDirection == -1
+                            if (wasQueueDrag) {
                                 val dragEndCb = currentOnQueueDragEnd
                                 if (dragEndCb != null) {
-                                    dragEndCb(queueFraction, safeVelocityY, shouldOpen)
-                                } else if (shouldOpen) {
-                                    currentOnQueueDragFractionChanged(0f)
-                                    currentOnOpenQueue()
+                                    dragEndCb(0f, 0f, false)
                                 } else {
                                     currentOnQueueDragFractionChanged(0f)
                                 }
-                            }
-                            else -> {
+                            } else {
                                 currentOnQueueDragFractionChanged(0f)
+                            }
+                            if (wasCollapse) {
+                                currentOnSheetVerticalDragCancel?.invoke()
+                            }
+                        } else {
+                            when (gestureDirection) {
+                                1 -> {
+                                    handledGestureEnd = true
+                                    val dragEnd = currentOnSheetVerticalDragEnd
+                                    if (dragEnd != null) {
+                                        currentOnQueueDragFractionChanged(0f)
+                                        dragEnd(safeVelocityY)
+                                    } else if (cumulativeDragY > 110f && lastDragDelta >= -1.5f) {
+                                        currentOnQueueDragFractionChanged(0f)
+                                        currentOnCollapse?.invoke()
+                                    }
+                                }
+                                -1 -> {
+                                    handledGestureEnd = true
+                                    val safeQueueTravelPx = (screenHeightPx * 0.42f).coerceAtLeast(1f)
+                                    val queueFraction = (queueDragPx / safeQueueTravelPx).coerceIn(0f, 1f)
+                                    val shouldOpen = queueFraction > 0.22f || safeVelocityY < -650f
+                                    if (shouldOpen) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                    val dragEndCb = currentOnQueueDragEnd
+                                    if (dragEndCb != null) {
+                                        dragEndCb(queueFraction, safeVelocityY, shouldOpen)
+                                    } else if (shouldOpen) {
+                                        currentOnQueueDragFractionChanged(0f)
+                                        currentOnOpenQueue()
+                                    } else {
+                                        currentOnQueueDragFractionChanged(0f)
+                                    }
+                                }
+                                else -> {
+                                    currentOnQueueDragFractionChanged(0f)
+                                }
+                            }
+                        }
+                    } finally {
+                        if (!handledGestureEnd) {
+                            when (gestureDirection) {
+                                1 -> currentOnSheetVerticalDragCancel?.invoke()
+                                -1 -> currentOnQueueDragFractionChanged(0f)
                             }
                         }
                     }

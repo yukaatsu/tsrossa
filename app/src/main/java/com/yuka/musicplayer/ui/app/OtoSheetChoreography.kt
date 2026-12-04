@@ -50,6 +50,14 @@ internal data class MorphMetaFrame(
 )
 
 @Immutable
+internal data class MiniPlayExitFrame(
+    val alpha: Float,
+    val translationXPx: Float,
+    val counterTranslationYPx: Float,
+    val visible: Boolean
+)
+
+@Immutable
 internal data class SettleMotionSpec(
     val durationMs: Int,
     val useQuinticFlingCurve: Boolean
@@ -203,6 +211,29 @@ internal object OtoSheetChoreography {
     /** MiniPlayer action buttons fade rapidly (0..0.14) while Art+Title+Artist morph upward */
     fun computeMiniControlsAlpha(p: Float): Float =
         remapClamped(p, 0f, 0.14f, 1f, 0f)
+
+    /**
+     * Pure horizontal MiniPlayer Play/Pause choreography (0..0.25):
+     * - Expanding (swipe-up): slides purely left -> right (`0 -> +maxSlideRightPx`) while fading out.
+     * - Collapsing (swipe-down): slides purely right -> left (`+maxSlideRightPx -> 0`) while fading in.
+     * [counterTranslationYPx] cancels sheet `translationY = (1 - p) * travelHeightPx` so vertical
+     * screen position stays locked at 0px drift throughout the transition.
+     */
+    fun computeMiniPlayExitFrame(
+        p: Float,
+        maxSlideRightPx: Float,
+        travelHeightPx: Float
+    ): MiniPlayExitFrame {
+        val clamped = p.coerceIn(0f, 1f)
+        val visible = clamped > 0.0005f && clamped < 0.25f
+        val t = remapClamped(clamped, 0f, 0.25f, 0f, 1f)
+        return MiniPlayExitFrame(
+            alpha = (1f - t).coerceIn(0f, 1f),
+            translationXPx = maxSlideRightPx.coerceAtLeast(0f) * t,
+            counterTranslationYPx = clamped * travelHeightPx.coerceAtLeast(0f),
+            visible = visible
+        )
+    }
 
     /** aۡ.smali:467: Now Playing chrome fades in with AccelDecel across 0.30..0.90 */
     fun computeNowPlayingChromeAlpha(p: Float): Float =

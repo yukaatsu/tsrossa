@@ -69,4 +69,48 @@ class NowPlayingLayoutMetricsTest {
         assertEquals("CX31993", NowPlayingLayoutMetrics.sanitizeDacDisplayName("CX31993 384Khz HIFI AUDIO", isDacConnected = true))
         assertEquals("Apple USB-C", NowPlayingLayoutMetrics.sanitizeDacDisplayName("Apple USB-C to 3.5mm Headphone Jack Adapter", isDacConnected = true).take(11))
     }
+
+    @Test
+    fun computePortraitStageLayout_packsTitleAboveScrubberAndDistributesSpaceToControlsWhilePreservingLyrics() {
+        val baseSectionSpacing = NowPlayingLayoutMetrics.controlMetrics().sectionSpacingDp
+        val lowerBaseDp = 208f
+        val compact = NowPlayingLayoutMetrics.computePortraitStageLayout(
+            stageHeightDp = 505f,
+            artSizeDp = 215f
+        )
+        assertTrue(compact.artToMetaGapDp in 12f..20f)
+        assertTrue(compact.metaToControlsGapDp in 8f..12f)
+        assertEquals(18f, compact.controlSectionSpacingDp, 0.01f)
+
+        listOf(725f to 317f, 785f to 335f).forEach { (stageHeight, artSize) ->
+            val spec = NowPlayingLayoutMetrics.computePortraitStageLayout(
+                stageHeightDp = stageHeight,
+                artSizeDp = artSize
+            )
+            assertTrue(
+                "Title-to-scrubber gap on ${stageHeight}dp portrait (${spec.metaToControlsGapDp}dp) must stay compact <= 12dp",
+                spec.metaToControlsGapDp <= 12f
+            )
+            assertTrue(
+                "Art-to-title gap on ${stageHeight}dp portrait (${spec.artToMetaGapDp}dp) must stay tight <= 20dp",
+                spec.artToMetaGapDp <= 20f
+            )
+            assertTrue(
+                "Controls spacing on ${stageHeight}dp portrait (${spec.controlSectionSpacingDp}dp) should breathe > compact (${compact.controlSectionSpacingDp}dp)",
+                spec.controlSectionSpacingDp > compact.controlSectionSpacingDp && spec.controlSectionSpacingDp <= 40f
+            )
+            val totalLowerControls = lowerBaseDp + (spec.controlSectionSpacingDp - baseSectionSpacing) * 2f
+            val totalHeight = spec.artTopDp + artSize + spec.artToMetaGapDp + spec.metadataHeightDp +
+                spec.metaToControlsGapDp + totalLowerControls + spec.bottomPaddingDp
+            assertEquals("Total portrait stack must match stageHeight without leftover void", stageHeight, totalHeight, 0.01f)
+
+            assertEquals(4f, spec.lyricsHeaderTopDp, 0.01f)
+            val estimatedLyricsViewportDp = stageHeight - spec.lyricsHeaderTopDp - spec.metadataHeightDp -
+                16f - totalLowerControls - spec.bottomPaddingDp
+            assertTrue(
+                "Lyrics viewport on ${stageHeight}dp portrait (${estimatedLyricsViewportDp}dp) must remain generous >= 340dp",
+                estimatedLyricsViewportDp >= 340f
+            )
+        }
+    }
 }

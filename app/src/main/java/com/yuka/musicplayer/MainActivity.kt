@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.core.view.WindowCompat
 import com.yuka.musicplayer.audio.AudioPlayerManager
+import com.yuka.musicplayer.audio.PhoneSpeakerRoutingCoordinator
 import com.yuka.musicplayer.ui.app.TsrossaApp
 import com.yuka.musicplayer.util.AlbumArtThumbnailCache
 
@@ -42,7 +43,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!AudioPlayerManager.isDacConnected) {
+        if (AudioPlayerManager.isDacConnected) {
+            PhoneSpeakerRoutingCoordinator.refreshOsRoutingState(applicationContext)
+        } else {
             AudioPlayerManager.requestUsbScanAsync()
         }
     }

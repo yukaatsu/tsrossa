@@ -18,7 +18,11 @@ internal data class PlaybackSessionSnapshot(
     val currentPlaybackSource: PlaybackSource = PlaybackSource.LIBRARY,
     val activePlayingPlaylistId: String? = null,
     val playlistPaths: List<String> = emptyList(),
-    val priorityQueue: List<File> = emptyList()
+    val priorityQueue: List<File> = emptyList(),
+    val playbackLibraryFiles: List<File> = emptyList(),
+    val shuffledList: List<File> = emptyList(),
+    val currentShuffleIndex: Int = -1,
+    val sequenceAnchorTrackFile: File? = null
 )
 
 internal sealed interface PlaybackUiEvent {
@@ -57,7 +61,11 @@ internal class PlaybackSessionStore {
                 currentTrack = null,
                 isPlaying = false,
                 isDacConnected = false,
-                priorityQueue = emptyList()
+                priorityQueue = emptyList(),
+                playbackLibraryFiles = emptyList(),
+                shuffledList = emptyList(),
+                currentShuffleIndex = -1,
+                sequenceAnchorTrackFile = null
             )
         }
     }

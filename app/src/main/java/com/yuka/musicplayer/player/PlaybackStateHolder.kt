@@ -11,9 +11,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.yuka.musicplayer.audio.AudioEngine
 import com.yuka.musicplayer.audio.AudioPlayerManager
 import com.yuka.musicplayer.audio.DacVolumeState
@@ -30,6 +31,22 @@ import java.io.File
  */
 internal fun canProceedWithDacPlayback(isDacConnected: Boolean): Boolean = isDacConnected
 
+/**
+ * Determines whether the UI `isPlaying` state needs reconciliation against actual native engine
+ * status, skipping false-positives while an async play/resume command is in flight or when no track is loaded.
+ */
+internal fun shouldReconcilePlayingState(
+    uiPlaying: Boolean,
+    nativePlaying: Boolean,
+    hasTrack: Boolean,
+    isTransitionInFlight: Boolean
+): Boolean {
+    if (!hasTrack) return false
+    if (uiPlaying == nativePlaying) return false
+    if (!uiPlaying && nativePlaying) return true
+    return !isTransitionInFlight
+}
+
 @Stable
 class PlaybackStateHolder(
     initialTrack: TrackInfo?,
@@ -37,10 +54,15 @@ class PlaybackStateHolder(
     initialIsShuffleEnabled: Boolean,
     initialRepeatMode: RepeatMode,
     initialPlaybackSourceStr: String,
+    initialActivePlaylistId: String? = null,
+    initialLibraryFiles: List<File> = emptyList(),
+    initialShuffledList: List<File> = emptyList(),
+    initialShuffleIndex: Int = -1,
+    initialSequenceAnchorFile: File? = initialTrack?.file,
     val playbackPositionHolder: PlaybackPositionHolder
 ) {
     var currentTrack by mutableStateOf<TrackInfo?>(initialTrack)
-    var sequenceAnchorTrackFile by mutableStateOf<File?>(initialTrack?.file)
+    var sequenceAnchorTrackFile by mutableStateOf<File?>(initialSequenceAnchorFile)
     var isPlaying by mutableStateOf(initialIsPlaying)
     var isNowPlayingExpanded by mutableStateOf(initialIsPlaying && initialTrack != null)
     @Volatile
@@ -48,11 +70,11 @@ class PlaybackStateHolder(
     var isShuffleEnabled by mutableStateOf(initialIsShuffleEnabled)
     var repeatMode by mutableStateOf(initialRepeatMode)
     var priorityQueue by mutableStateOf<List<File>>(AudioPlayerManager.priorityQueue)
-    var playbackLibraryFiles by mutableStateOf<List<File>>(emptyList())
-    var shuffledList by mutableStateOf<List<File>>(emptyList())
-    var currentShuffleIndex by mutableIntStateOf(-1)
+    var playbackLibraryFiles by mutableStateOf<List<File>>(initialLibraryFiles)
+    var shuffledList by mutableStateOf<List<File>>(initialShuffledList)
+    var currentShuffleIndex by mutableIntStateOf(initialShuffleIndex)
     val playbackHistory = mutableListOf<File>()
-    var activePlayingPlaylistId by mutableStateOf<String?>(null)
+    var activePlayingPlaylistId by mutableStateOf<String?>(initialActivePlaylistId)
     var currentPlaybackSourceStr by mutableStateOf(initialPlaybackSourceStr)
     var pausedByTransientLoss by mutableStateOf(false)
     var formatIncompatibleError by mutableStateOf<String?>(null)
@@ -125,7 +147,8 @@ fun rememberPlaybackStateHolder(
     sharedPref: SharedPreferences,
     context: Context
 ): PlaybackStateHolder {
-    val coroutineScope = rememberCoroutineScope()
+    val appContext = remember(context) { context.applicationContext }
+    val playbackScope = AudioPlayerManager.playbackScope
     val initialShuffle = remember { sharedPref.getBoolean("shuffle_enabled", false) }
     val initialRepeat = remember {
         runCatching {
@@ -135,20 +158,26 @@ fun rememberPlaybackStateHolder(
 
     val playbackPositionHolder = remember { PlaybackPositionHolder(0.0) }
     val state = remember {
+        val initialTrack = AudioPlayerManager.currentTrack
         PlaybackStateHolder(
-            initialTrack = AudioPlayerManager.currentTrack,
+            initialTrack = initialTrack,
             initialIsPlaying = AudioPlayerManager.isPlaying || audioEngine.isPlaying(),
             initialIsShuffleEnabled = initialShuffle,
             initialRepeatMode = initialRepeat,
-            initialPlaybackSourceStr = PlaybackSource.LIBRARY.name,
+            initialPlaybackSourceStr = AudioPlayerManager.currentPlaybackSource.name,
+            initialActivePlaylistId = AudioPlayerManager.activePlayingPlaylistId,
+            initialLibraryFiles = AudioPlayerManager.playbackLibraryFiles,
+            initialShuffledList = AudioPlayerManager.shuffledList,
+            initialShuffleIndex = AudioPlayerManager.currentShuffleIndex,
+            initialSequenceAnchorFile = AudioPlayerManager.sequenceAnchorTrackFile ?: initialTrack?.file,
             playbackPositionHolder = playbackPositionHolder
         )
     }
 
-    val controller = remember(audioEngine, libraryState, dacVolumeState, context) {
-        val preloadCoordinator = GaplessPreloadCoordinator(coroutineScope, audioEngine)
-        val trackLoader = TrackPlaybackLoader(context, coroutineScope, audioEngine, state, dacVolumeState)
-        PlaybackController(context, coroutineScope, audioEngine, state, libraryState, preloadCoordinator, trackLoader).also { ctrl ->
+    val controller = remember(audioEngine, libraryState, dacVolumeState, appContext) {
+        val preloadCoordinator = GaplessPreloadCoordinator(playbackScope, audioEngine)
+        val trackLoader = TrackPlaybackLoader(appContext, playbackScope, audioEngine, state, dacVolumeState)
+        PlaybackController(appContext, playbackScope, audioEngine, state, libraryState, preloadCoordinator, trackLoader).also { ctrl ->
             state.getActiveTrackList = ctrl::getActiveTrackList
             state.syncPreparedNextTrack = ctrl::syncPreparedNextTrack
             state.onPlayTrackInternal = ctrl::playTrack
@@ -162,6 +191,17 @@ fun rememberPlaybackStateHolder(
         }
     }
 
+    LaunchedEffect(Unit) {
+        AudioPlayerManager.sessionStore.state.collect { snapshot ->
+            if (state.currentTrack !== snapshot.currentTrack) {
+                state.currentTrack = snapshot.currentTrack
+            }
+            if (state.isPlaying != snapshot.isPlaying) {
+                state.isPlaying = snapshot.isPlaying
+            }
+        }
+    }
+
     LaunchedEffect(state.currentTrack, state.isPlaying) {
         while (state.isPlaying && state.currentTrack != null) {
             playbackPositionHolder.updateFromPolling(audioEngine.getPosition())
@@ -169,17 +209,63 @@ fun rememberPlaybackStateHolder(
         }
     }
 
-    LaunchedEffect(state.currentTrack, state.isPlaying) {
+    LaunchedEffect(state.currentTrack) {
+        var discordantStoppedPolls = 0
+        while (state.currentTrack != null) {
+            delay(1000L)
+            val nativePlaying = audioEngine.isPlaying()
+            val inFlight = controller.isPlaybackTransitionInFlight()
+            if (shouldReconcilePlayingState(state.isPlaying, nativePlaying, hasTrack = true, isTransitionInFlight = inFlight)) {
+                if (nativePlaying) {
+                    discordantStoppedPolls = 0
+                    state.isPlaying = true
+                    AudioPlayerManager.isPlaying = true
+                } else {
+                    discordantStoppedPolls++
+                    if (discordantStoppedPolls >= 2) {
+                        discordantStoppedPolls = 0
+                        state.isPlaying = false
+                        AudioPlayerManager.isPlaying = false
+                    }
+                }
+            } else {
+                discordantStoppedPolls = 0
+            }
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, controller) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && state.currentTrack != null) {
+                val nativePlaying = audioEngine.isPlaying()
+                val inFlight = controller.isPlaybackTransitionInFlight()
+                if (shouldReconcilePlayingState(state.isPlaying, nativePlaying, hasTrack = true, isTransitionInFlight = inFlight)) {
+                    state.isPlaying = nativePlaying
+                    AudioPlayerManager.isPlaying = nativePlaying
+                }
+                if (nativePlaying) {
+                    playbackPositionHolder.forceSet(audioEngine.getPosition())
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(state.currentTrack) {
         if (state.currentTrack == null) state.isNowPlayingExpanded = false
         AudioPlayerManager.currentTrack = state.currentTrack
-        AudioPlayerManager.isPlaying = state.isPlaying
+    }
 
+    LaunchedEffect(state.isPlaying) {
+        AudioPlayerManager.isPlaying = state.isPlaying
         val expandTs = state.lastExpandTimestampMs.coerceAtLeast(controller.lastNowPlayingExpandTimestampMs)
         val elapsedSinceExpand = SystemClock.uptimeMillis() - expandTs
         if (elapsedSinceExpand in 0L..420L) delay(430L - elapsedSinceExpand)
 
         PlaybackServiceBridge.syncForegroundServiceState(
-            context = context,
+            context = appContext,
             isPlaying = state.isPlaying,
             hasActiveTrack = state.currentTrack != null
         )
@@ -198,14 +284,12 @@ fun rememberPlaybackStateHolder(
         AudioPlayerManager.activePlayingPlaylistId = state.activePlayingPlaylistId
     }
 
-    val currentPlayNext by rememberUpdatedState(controller::playNext)
     DisposableEffect(controller) {
         PlaybackServiceBridge.bindCallbacks(
-            coroutineScope = coroutineScope,
             audioEngine = audioEngine,
             state = state,
             controller = controller,
-            onAutoAdvanceNext = { currentPlayNext(true) }
+            onAutoAdvanceNext = { controller.playNext(true) }
         )
         onDispose { PlaybackServiceBridge.unbindIfIdle(audioEngine) }
     }

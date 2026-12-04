@@ -3,14 +3,21 @@ package com.yuka.musicplayer.ui.app
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
+
+@Stable
+internal class NowPlayingProgressBridge {
+    var progressProvider by mutableStateOf<() -> Float>({ 0f })
+}
 
 @Composable
 fun rememberIsKeyboardOpen(): Boolean {

@@ -10,6 +10,17 @@ internal data class HeroArtSpec(
 )
 
 @Immutable
+internal data class PortraitStageVerticalSpec(
+    val artTopDp: Float,
+    val artToMetaGapDp: Float,
+    val metadataHeightDp: Float,
+    val metaToControlsGapDp: Float,
+    val controlSectionSpacingDp: Float,
+    val bottomPaddingDp: Float,
+    val lyricsHeaderTopDp: Float
+)
+
+@Immutable
 internal data class NowPlayingControlMetrics(
     val topBarButtonDp: Float = 38f,
     val topBarIconDp: Float = 20f,
@@ -84,6 +95,47 @@ internal object NowPlayingLayoutMetrics {
         val bottomRow = m.bottomRowHeightDp + 4f // top padding
         val gaps = m.sectionSpacingDp * 3f
         return metadataRow + scrubberWithBadge + transport + bottomRow + gaps
+    }
+
+    /**
+     * Distributes portrait vertical surplus primarily across lower controls below the scrubber
+     * (Seek Bar <-> Transport <-> Volume/Utility Row) so Title/Artist sits tightly above the Seek Bar
+     * while Lyrics mode keeps generous, stable viewport height.
+     */
+    fun computePortraitStageLayout(
+        stageHeightDp: Float,
+        artSizeDp: Float,
+        metadataHeightDp: Float = 52f,
+        lowerControlsBaseHeightDp: Float = 208f
+    ): PortraitStageVerticalSpec {
+        val m = UNIFIED_CONTROL_METRICS
+        val baseTopDp = 6f
+        val baseArtToMetaDp = 12f
+        val baseMetaToControlsDp = 8f
+        val baseBottomPadDp = 10f
+        val baseFrameOverheadDp = baseTopDp + baseArtToMetaDp + baseMetaToControlsDp + baseBottomPadDp
+        val surplusDp = (stageHeightDp - artSizeDp - metadataHeightDp - lowerControlsBaseHeightDp - baseFrameOverheadDp)
+            .coerceAtLeast(0f)
+
+        val controlSectionSpacingDp = m.sectionSpacingDp + (surplusDp * 0.24f).coerceAtMost(22f)
+        val bottomPaddingDp = baseBottomPadDp + (surplusDp * 0.20f).coerceAtMost(24f)
+        val metaToControlsGapDp = baseMetaToControlsDp + (surplusDp * 0.03f).coerceAtMost(4f)
+        val artToMetaGapDp = baseArtToMetaDp + (surplusDp * 0.08f).coerceAtMost(8f)
+        val absorbedDp = (controlSectionSpacingDp - m.sectionSpacingDp) * 2f +
+            (bottomPaddingDp - baseBottomPadDp) +
+            (metaToControlsGapDp - baseMetaToControlsDp) +
+            (artToMetaGapDp - baseArtToMetaDp)
+        val artTopDp = baseTopDp + (surplusDp - absorbedDp).coerceAtLeast(0f)
+
+        return PortraitStageVerticalSpec(
+            artTopDp = artTopDp,
+            artToMetaGapDp = artToMetaGapDp,
+            metadataHeightDp = metadataHeightDp,
+            metaToControlsGapDp = metaToControlsGapDp,
+            controlSectionSpacingDp = controlSectionSpacingDp,
+            bottomPaddingDp = bottomPaddingDp,
+            lyricsHeaderTopDp = 4f
+        )
     }
 
     fun sanitizeDacDisplayName(rawName: String, isDacConnected: Boolean): String {

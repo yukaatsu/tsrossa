@@ -7,7 +7,6 @@ import android.util.Log
 import com.yuka.musicplayer.audio.AudioEngine
 import com.yuka.musicplayer.audio.AudioForegroundService
 import com.yuka.musicplayer.audio.AudioPlayerManager
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -38,49 +37,49 @@ internal object PlaybackServiceBridge {
     }
 
     fun bindCallbacks(
-        coroutineScope: CoroutineScope,
         audioEngine: AudioEngine,
         state: PlaybackStateHolder,
         controller: PlaybackController,
         onAutoAdvanceNext: () -> Unit
     ) {
+        val scope = AudioPlayerManager.playbackScope
         AudioPlayerManager.onPlayNext = {
-            coroutineScope.launch(Dispatchers.Main) { controller.playNext(isAutoAdvance = false) }
+            scope.launch(Dispatchers.Main.immediate) { controller.playNext(isAutoAdvance = false) }
         }
         AudioPlayerManager.onPlayPrev = {
-            coroutineScope.launch(Dispatchers.Main) { controller.playPrev() }
+            scope.launch(Dispatchers.Main.immediate) { controller.playPrev() }
         }
         AudioPlayerManager.onSeekTo = { targetSec ->
-            coroutineScope.launch(Dispatchers.Main) {
+            scope.launch(Dispatchers.Main.immediate) {
                 audioEngine.seekTo(targetSec)
                 state.playbackPositionHolder.forceSet(targetSec)
             }
         }
         AudioPlayerManager.onTogglePlay = {
-            coroutineScope.launch(Dispatchers.Main) { controller.sharedOnTogglePlay() }
+            scope.launch(Dispatchers.Main.immediate) { controller.sharedOnTogglePlay() }
         }
         audioEngine.onTrackFinishedCallback = {
             Log.i("PlaybackStateHolder", "audioEngine.onTrackFinishedCallback received -> playNext(true)")
-            coroutineScope.launch(Dispatchers.Main) { onAutoAdvanceNext() }
+            scope.launch(Dispatchers.Main.immediate) { onAutoAdvanceNext() }
         }
         audioEngine.onTrackTransitionCallback = { path ->
-            coroutineScope.launch(Dispatchers.Main) { controller.handleTrackTransition(path, onAutoAdvanceNext) }
+            scope.launch(Dispatchers.Main.immediate) { controller.handleTrackTransition(path, onAutoAdvanceNext) }
         }
         audioEngine.onUsbStallFaultCallback = {
-            controller.handleUsbStallFault()
+            scope.launch(Dispatchers.Main.immediate) { controller.handleUsbStallFault() }
         }
         audioEngine.onDeviceForceDisconnectedCallback = {
             AudioPlayerManager.handleDacDetached()
         }
         audioEngine.onFormatIncompatibleCallback = { filename, _, _, reason ->
-            coroutineScope.launch(Dispatchers.Main) {
+            scope.launch(Dispatchers.Main.immediate) {
                 state.formatIncompatibleError = "$filename: $reason"
             }
         }
     }
 
     fun unbindIfIdle(audioEngine: AudioEngine) {
-        if (!AudioPlayerManager.isPlaying) {
+        if (!AudioPlayerManager.isPlaying && AudioPlayerManager.currentTrack == null) {
             AudioPlayerManager.onPlayNext = null
             AudioPlayerManager.onPlayPrev = null
             AudioPlayerManager.onSeekTo = null

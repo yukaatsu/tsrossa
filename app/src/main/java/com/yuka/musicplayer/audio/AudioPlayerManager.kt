@@ -11,11 +11,17 @@ import com.yuka.musicplayer.ui.diagnostics.ConnectedDacIdentity
 import java.io.File
 import com.yuka.musicplayer.audio.peq.PeqConfiguration
 import com.yuka.musicplayer.audio.peq.UserPeqPreset
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 
 object AudioPlayerManager {
     lateinit var audioEngine: AudioEngine
     lateinit var usbAudioController: UsbAudioController
     private var appContext: Context? = null
+    private val playbackScopeJob = SupervisorJob()
+    internal val playbackScope = CoroutineScope(playbackScopeJob + Dispatchers.Main.immediate)
 
     internal val sessionStore = PlaybackSessionStore()
 
@@ -73,6 +79,22 @@ object AudioPlayerManager {
     var priorityQueue: List<File>
         get() = sessionStore.current.priorityQueue
         set(value) = sessionStore.update { it.copy(priorityQueue = value) }
+
+    var playbackLibraryFiles: List<File>
+        get() = sessionStore.current.playbackLibraryFiles
+        set(value) = sessionStore.update { it.copy(playbackLibraryFiles = value) }
+
+    var shuffledList: List<File>
+        get() = sessionStore.current.shuffledList
+        set(value) = sessionStore.update { it.copy(shuffledList = value) }
+
+    var currentShuffleIndex: Int
+        get() = sessionStore.current.currentShuffleIndex
+        set(value) = sessionStore.update { it.copy(currentShuffleIndex = value) }
+
+    var sequenceAnchorTrackFile: File?
+        get() = sessionStore.current.sequenceAnchorTrackFile
+        set(value) = sessionStore.update { it.copy(sequenceAnchorTrackFile = value) }
 
     var onPlayNext: (() -> Unit)? = null
     var onPlayPrev: (() -> Unit)? = null
@@ -206,6 +228,7 @@ object AudioPlayerManager {
 
     fun release() {
         pauseImmediateForShutdown()
+        playbackScopeJob.cancelChildren()
         onPlayNext = null
         onPlayPrev = null
         onTogglePlay = null

@@ -162,4 +162,60 @@ class PhoneSpeakerRoutingCoordinatorTest {
             )
         )
     }
+
+    @Test
+    fun shouldActivateCommunicationModeFallback_respectsOsSettingAndCallSafety() {
+        // When OS "Disable USB audio routing" is already enabled -> stay cleanly in MODE_NORMAL
+        assertFalse(
+            PhoneSpeakerRoutingCoordinator.shouldActivateCommunicationModeFallback(
+                sdkInt = 36,
+                isUsbRoutingDisabledByOs = true,
+                currentAudioMode = AudioManager.MODE_NORMAL
+            )
+        )
+
+        // Never override active cellular calls or incoming ringtones
+        assertTrue(PhoneSpeakerRoutingCoordinator.shouldYieldToSystemCallMode(AudioManager.MODE_IN_CALL))
+        assertTrue(PhoneSpeakerRoutingCoordinator.shouldYieldToSystemCallMode(AudioManager.MODE_RINGTONE))
+        assertFalse(PhoneSpeakerRoutingCoordinator.shouldYieldToSystemCallMode(AudioManager.MODE_NORMAL))
+        assertFalse(
+            PhoneSpeakerRoutingCoordinator.shouldActivateCommunicationModeFallback(
+                sdkInt = 36,
+                isUsbRoutingDisabledByOs = false,
+                currentAudioMode = AudioManager.MODE_IN_CALL
+            )
+        )
+        assertFalse(
+            PhoneSpeakerRoutingCoordinator.shouldActivateCommunicationModeFallback(
+                sdkInt = 36,
+                isUsbRoutingDisabledByOs = false,
+                currentAudioMode = AudioManager.MODE_RINGTONE
+            )
+        )
+
+        // Android 10–16 (API 29–36) without OS setting active -> enter MODE_IN_COMMUNICATION fallback
+        assertTrue(
+            PhoneSpeakerRoutingCoordinator.shouldActivateCommunicationModeFallback(
+                sdkInt = 36,
+                isUsbRoutingDisabledByOs = false,
+                currentAudioMode = AudioManager.MODE_NORMAL
+            )
+        )
+        assertTrue(
+            PhoneSpeakerRoutingCoordinator.shouldActivateCommunicationModeFallback(
+                sdkInt = 36,
+                isUsbRoutingDisabledByOs = false,
+                currentAudioMode = AudioManager.MODE_IN_COMMUNICATION
+            )
+        )
+
+        // Android 8–9 uses LegacyAudioSystemReflector instead
+        assertFalse(
+            PhoneSpeakerRoutingCoordinator.shouldActivateCommunicationModeFallback(
+                sdkInt = 28,
+                isUsbRoutingDisabledByOs = false,
+                currentAudioMode = AudioManager.MODE_NORMAL
+            )
+        )
+    }
 }

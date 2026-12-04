@@ -13,10 +13,12 @@ import androidx.core.app.NotificationCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import com.yuka.musicplayer.model.TrackInfo
 import com.yuka.musicplayer.R
+import com.yuka.musicplayer.util.AlbumArtThumbnailCache
 
 object MediaNotificationHelper {
 
     private var cachedCoverTrackPath: String? = null
+    private var cachedCoverIdentity: Int = 0
     private var cachedSafeCover1024: Bitmap? = null
     private var cachedSafeCover512: Bitmap? = null
 
@@ -32,20 +34,36 @@ object MediaNotificationHelper {
         }
     }
 
+    @Synchronized
     fun getSafeCoverArt(rawBitmap: Bitmap?, trackPath: String?, maxDimension: Int = 1024): Bitmap? {
-        if (rawBitmap == null) {
-            cachedCoverTrackPath = null
-            cachedSafeCover1024 = null
-            cachedSafeCover512 = null
+        val candidate = rawBitmap?.takeIf { !it.isRecycled }
+            ?: trackPath?.takeIf { it.isNotEmpty() }?.let { path ->
+                AlbumArtThumbnailCache.getHeroCoverBitmap(path)?.takeIf { !it.isRecycled }
+                    ?: AlbumArtThumbnailCache.get(path)?.takeIf { !it.isRecycled }
+            }
+        if (candidate == null) {
+            if (trackPath == cachedCoverTrackPath) {
+                cachedCoverTrackPath = null
+                cachedCoverIdentity = 0
+                cachedSafeCover1024 = null
+                cachedSafeCover512 = null
+            }
             return null
         }
-        if (cachedCoverTrackPath == trackPath) {
-            if (maxDimension >= 1024 && cachedSafeCover1024 != null) return cachedSafeCover1024
-            if (maxDimension <= 512 && cachedSafeCover512 != null) return cachedSafeCover512
+
+        val candidateIdentity = System.identityHashCode(candidate)
+        if (cachedCoverTrackPath == trackPath && cachedCoverIdentity == candidateIdentity) {
+            if (maxDimension >= 1024 && cachedSafeCover1024?.isRecycled == false) return cachedSafeCover1024
+            if (maxDimension <= 512 && cachedSafeCover512?.isRecycled == false) return cachedSafeCover512
+        } else if (cachedCoverTrackPath != trackPath || cachedCoverIdentity != candidateIdentity) {
+            cachedCoverTrackPath = trackPath
+            cachedCoverIdentity = candidateIdentity
+            cachedSafeCover1024 = null
+            cachedSafeCover512 = null
         }
 
-        val width = rawBitmap.width
-        val height = rawBitmap.height
+        val width = candidate.width
+        val height = candidate.height
         val scaled = if (width > maxDimension || height > maxDimension) {
             try {
                 val ratio = width.toFloat() / height.toFloat()
@@ -58,15 +76,14 @@ object MediaNotificationHelper {
                     targetH = maxDimension
                     targetW = (maxDimension * ratio).toInt().coerceAtLeast(1)
                 }
-                Bitmap.createScaledBitmap(rawBitmap, targetW, targetH, true)
+                Bitmap.createScaledBitmap(candidate, targetW, targetH, true)
             } catch (_: Exception) {
-                rawBitmap
+                candidate
             }
         } else {
-            rawBitmap
+            candidate
         }
 
-        cachedCoverTrackPath = trackPath
         if (maxDimension >= 1024) {
             cachedSafeCover1024 = scaled
         } else {

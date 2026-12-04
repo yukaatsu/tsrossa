@@ -47,6 +47,53 @@ import java.io.File
 private val UtilityButtonShape = RoundedCornerShape(25.dp)
 
 @Composable
+internal fun NowPlayingMetadataHeaderRow(
+    track: TrackInfo,
+    metrics: NowPlayingControlMetrics,
+    dynamicColor: Color,
+    isSurfaceActive: Boolean,
+    sheetProgressProvider: () -> Float,
+    onHeroMetaCoordinatesChanged: ((LayoutCoordinates, Float, Float, Boolean) -> Unit)?,
+    onOpenTrackDetails: ((File) -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        NowPlayingMetadataBlock(
+            track = track,
+            centered = false,
+            titleFontSize = metrics.titleFontSizeSp.sp,
+            artistFontSize = metrics.artistFontSizeSp.sp,
+            isSurfaceActive = isSurfaceActive,
+            sheetProgressProvider = sheetProgressProvider,
+            onHeroMetaCoordinatesChanged = onHeroMetaCoordinatesChanged,
+            modifier = Modifier.weight(1f)
+        )
+
+        if (onOpenTrackDetails != null) {
+            TactileBox(
+                onClick = { onOpenTrackDetails(track.file) },
+                pressedScale = 0.88f,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(dynamicColor.copy(alpha = 0.16f))
+            ) {
+                GlyphInfo(
+                    color = dynamicColor,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 internal fun TrackControlsSection(
     track: TrackInfo,
     playbackPosition: Double = 0.0,
@@ -87,6 +134,8 @@ internal fun TrackControlsSection(
     onOpenTrackDetails: ((File) -> Unit)? = null,
     sheetProgressProvider: () -> Float = { 1f },
     onHeroMetaCoordinatesChanged: ((LayoutCoordinates, Float, Float, Boolean) -> Unit)? = null,
+    showMetadataRow: Boolean = true,
+    sectionSpacingDpOverride: Float? = null,
     modifier: Modifier = Modifier
 ) {
     var showLocalVolumeModal by remember { mutableStateOf(false) }
@@ -132,43 +181,22 @@ internal fun TrackControlsSection(
     val bottomGlyphSize = metrics.utilityIconDp.dp
     val onAccent = resolveOnAccentColor(dynamicColor)
 
+    val effectiveSectionSpacingDp = sectionSpacingDpOverride ?: metrics.sectionSpacingDp
+
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacingDp.dp)
+        verticalArrangement = Arrangement.spacedBy(effectiveSectionSpacingDp.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            NowPlayingMetadataBlock(
+        if (showMetadataRow) {
+            NowPlayingMetadataHeaderRow(
                 track = track,
-                centered = false,
-                titleFontSize = metrics.titleFontSizeSp.sp,
-                artistFontSize = metrics.artistFontSizeSp.sp,
+                metrics = metrics,
+                dynamicColor = dynamicColor,
                 isSurfaceActive = isSurfaceActive,
                 sheetProgressProvider = sheetProgressProvider,
                 onHeroMetaCoordinatesChanged = onHeroMetaCoordinatesChanged,
-                modifier = Modifier.weight(1f)
+                onOpenTrackDetails = onOpenTrackDetails
             )
-
-            if (onOpenTrackDetails != null) {
-                TactileBox(
-                    onClick = { onOpenTrackDetails(track.file) },
-                    pressedScale = 0.88f,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(dynamicColor.copy(alpha = 0.16f))
-                ) {
-                    GlyphInfo(
-                        color = dynamicColor,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
         }
 
         PrecisionScrubber(

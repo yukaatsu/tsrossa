@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
@@ -332,12 +334,18 @@ fun TsrossaApp(audioEngine: AudioEngine) {
                 isDacConnected = dacConnection.isDacConnected
             )
 
-            val isTopSearchHeaderBlocked = modalState.showStatisticsModal ||
+            val sheetProgressBridge = remember { NowPlayingProgressBridge() }
+            val isTopHeaderModalBlocked = modalState.showStatisticsModal ||
                 modalState.activeBrowseOverlay != null ||
                 modalState.isSearchPageOpen ||
-                modalState.showSettingsModal ||
-                playbackState.isNowPlayingVisible
-            if (!isTopSearchHeaderBlocked) {
+                modalState.showSettingsModal
+            val shouldMountTopSearchHeader by remember(isTopHeaderModalBlocked, playbackState) {
+                derivedStateOf {
+                    !isTopHeaderModalBlocked &&
+                        (!playbackState.isNowPlayingVisible || sheetProgressBridge.progressProvider() < 0.25f)
+                }
+            }
+            if (shouldMountTopSearchHeader) {
                 TopSelectionHeaderHost(
                     modalState = modalState,
                     viewState = viewState,
@@ -348,6 +356,16 @@ fun TsrossaApp(audioEngine: AudioEngine) {
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
+                        .graphicsLayer {
+                            val p = if (playbackState.currentTrack != null) {
+                                sheetProgressBridge.progressProvider().coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                            val t = OtoSheetChoreography.remapClamped(p, 0f, 0.18f, 0f, 1f)
+                            alpha = 1f - t
+                            translationY = -12.dp.toPx() * t
+                        }
                 )
             }
 
@@ -393,6 +411,7 @@ fun TsrossaApp(audioEngine: AudioEngine) {
                 fallbackBackdropBitmap = effectiveMainCoverBitmap,
                 showLyrics = modalState.isNowPlayingLyricsVisible,
                 onShowLyricsChange = { modalState.isNowPlayingLyricsVisible = it },
+                progressBridge = sheetProgressBridge,
                 onQueueDragFractionChanged = { frac ->
                     queueRevealFractionRef.floatValue = frac
                     if (frac > 0.005f) {

@@ -1,12 +1,14 @@
 package com.yuka.musicplayer.audio
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.media.AudioRecordingConfiguration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 
 /**
@@ -42,12 +44,20 @@ object PhoneSpeakerRoutingCoordinator {
     private var didOverrideCommunicationDevice = false
 
     @Volatile
+    private var didOverrideAudioMode = false
+
+    @Volatile
+    private var isUsbRoutingDisabledCached = false
+
+    @Volatile
     private var lastEnforcementTimeMs = 0L
 
+    private var appContextRef: Context? = null
     private var registeredAudioManager: AudioManager? = null
     private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
     private var playbackCallback: AudioManager.AudioPlaybackCallback? = null
     private var recordingCallback: AudioManager.AudioRecordingCallback? = null
+    private var modeChangedListener: AudioManager.OnModeChangedListener? = null
 
     @JvmStatic
     fun isUsbDeviceType(deviceType: Int): Boolean =
@@ -83,16 +93,73 @@ object PhoneSpeakerRoutingCoordinator {
         audioMode = audioMode
     )
 
+    @JvmStatic
+    fun shouldYieldToSystemCallMode(audioMode: Int): Boolean =
+        PhoneSpeakerRoutingPolicy.shouldYieldToSystemCallMode(audioMode)
+
+    @JvmStatic
+    fun shouldActivateCommunicationModeFallback(
+        sdkInt: Int,
+        isUsbRoutingDisabledByOs: Boolean,
+        currentAudioMode: Int
+    ): Boolean = PhoneSpeakerRoutingPolicy.shouldActivateCommunicationModeFallback(
+        sdkInt = sdkInt,
+        isUsbRoutingDisabledByOs = isUsbRoutingDisabledByOs,
+        currentAudioMode = currentAudioMode
+    )
+
+    fun isUsbAudioRoutingDisabledByOs(context: Context): Boolean = runCatching {
+        Settings.Secure.getInt(
+            context.applicationContext.contentResolver,
+            "usb_audio_automatic_routing_disabled",
+            0
+        ) == 1
+    }.getOrDefault(false)
+
+    fun openDeveloperOptionsForUsbRouting(context: Context) {
+        val candidates = listOf(
+            Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+            Intent(Settings.ACTION_DEVICE_INFO_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val started = runCatching {
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (started) return
+        }
+    }
+
     @Synchronized
     fun onDacConnected(context: Context) {
-        val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val appCtx = context.applicationContext
+        val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        appContextRef = appCtx
         registeredAudioManager = am
         isRoutingActive = true
         lastEnforcementTimeMs = 0L
+        isUsbRoutingDisabledCached = isUsbAudioRoutingDisabledByOs(appCtx)
 
         enforcePhoneSpeakerRouting(am, force = true)
-        registerSystemActivityCallbacks(am)
-        Log.i(TAG, "Phone speaker redirection activated for PLAY & PAUSE (Standby) while USB DAC is connected.")
+        registerSystemActivityCallbacks(am, appCtx)
+        Log.i(
+            TAG,
+            "Phone speaker coexistence activated (osUsbRoutingDisabled=$isUsbRoutingDisabledCached, modeFallback=$didOverrideAudioMode)."
+        )
+    }
+
+    @Synchronized
+    fun refreshOsRoutingState(context: Context) {
+        val appCtx = context.applicationContext
+        appContextRef = appCtx
+        isUsbRoutingDisabledCached = isUsbAudioRoutingDisabledByOs(appCtx)
+        val am = registeredAudioManager
+            ?: (appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+        if (isRoutingActive && am != null) {
+            enforcePhoneSpeakerRouting(am, force = true)
+        }
     }
 
     @Synchronized
@@ -106,6 +173,7 @@ object PhoneSpeakerRoutingCoordinator {
             restoreDefaultRouting(am)
         }
         registeredAudioManager = null
+        appContextRef = null
         Log.i(TAG, "USB DAC disconnected: restored default system audio routing.")
     }
 
@@ -117,7 +185,30 @@ object PhoneSpeakerRoutingCoordinator {
             return
         }
         lastEnforcementTimeMs = nowMs
+        appContextRef?.let { isUsbRoutingDisabledCached = isUsbAudioRoutingDisabledByOs(it) }
+
+        if (isUsbRoutingDisabledCached) {
+            if (didOverrideAudioMode || didOverrideCommunicationDevice || didOverrideSpeakerphone) {
+                restoreDefaultRouting(am)
+            }
+            return
+        }
+
+        if (shouldYieldToSystemCallMode(am.mode)) {
+            return
+        }
+
         try {
+            if (shouldActivateCommunicationModeFallback(
+                    sdkInt = Build.VERSION.SDK_INT,
+                    isUsbRoutingDisabledByOs = isUsbRoutingDisabledCached,
+                    currentAudioMode = am.mode
+                ) && am.mode == AudioManager.MODE_NORMAL
+            ) {
+                am.mode = AudioManager.MODE_IN_COMMUNICATION
+                didOverrideAudioMode = true
+            }
+
             var commDeviceReady = false
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val commDevices = am.availableCommunicationDevices
@@ -158,6 +249,12 @@ object PhoneSpeakerRoutingCoordinator {
                 am.clearCommunicationDevice()
                 didOverrideCommunicationDevice = false
             }
+            if (didOverrideAudioMode) {
+                if (am.mode == AudioManager.MODE_IN_COMMUNICATION) {
+                    am.mode = AudioManager.MODE_NORMAL
+                }
+                didOverrideAudioMode = false
+            }
             if (didOverrideSpeakerphone) {
                 @Suppress("DEPRECATION")
                 am.isSpeakerphoneOn = previousSpeakerphoneState
@@ -168,7 +265,7 @@ object PhoneSpeakerRoutingCoordinator {
         }
     }
 
-    private fun registerSystemActivityCallbacks(am: AudioManager) {
+    private fun registerSystemActivityCallbacks(am: AudioManager, appContext: Context) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && playbackCallback == null) {
                 val pbCb = object : AudioManager.AudioPlaybackCallback() {
@@ -192,6 +289,18 @@ object PhoneSpeakerRoutingCoordinator {
                 recordingCallback = recCb
                 am.registerAudioRecordingCallback(recCb, mainHandler)
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && modeChangedListener == null) {
+                val modeListener = AudioManager.OnModeChangedListener { newMode ->
+                    if (shouldYieldToSystemCallMode(newMode)) {
+                        didOverrideAudioMode = false
+                        didOverrideCommunicationDevice = false
+                    } else if (newMode == AudioManager.MODE_NORMAL && isRoutingActive && !isUsbRoutingDisabledCached) {
+                        enforcePhoneSpeakerRouting(am, force = false)
+                    }
+                }
+                modeChangedListener = modeListener
+                am.addOnModeChangedListener(appContext.mainExecutor, modeListener)
+            }
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to register audio activity callbacks: ${t.message}")
         }
@@ -207,6 +316,10 @@ object PhoneSpeakerRoutingCoordinator {
                 recordingCallback?.let { am?.unregisterAudioRecordingCallback(it) }
             }
             recordingCallback = null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                modeChangedListener?.let { am?.removeOnModeChangedListener(it) }
+            }
+            modeChangedListener = null
         } catch (_: Throwable) {}
     }
 }

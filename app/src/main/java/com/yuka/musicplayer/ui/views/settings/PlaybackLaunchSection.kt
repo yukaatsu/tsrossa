@@ -5,13 +5,21 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.yuka.musicplayer.audio.PhoneSpeakerRoutingCoordinator
 import com.yuka.musicplayer.model.ViewState
 import com.yuka.musicplayer.ui.components.glyphs.GlyphBolt
 import com.yuka.musicplayer.ui.components.glyphs.GlyphEqualizer
@@ -52,7 +60,20 @@ fun PlaybackLaunchSection(
     onOpenPeq: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val isSamsung = remember { SamsungAudioEffectHelper.isSamsungDevice() }
+    var isUsbRoutingDisabled by remember {
+        mutableStateOf(PhoneSpeakerRoutingCoordinator.isUsbAudioRoutingDisabledByOs(context))
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isUsbRoutingDisabled = PhoneSpeakerRoutingCoordinator.isUsbAudioRoutingDisabledByOs(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     SettingsCard(title = "Playback & Audio Tuning") {
         SettingsToggleRow(
@@ -212,6 +233,69 @@ fun PlaybackLaunchSection(
                 Spacer(modifier = Modifier.width(8.dp))
                 TactileBox(
                     onClick = { SamsungAudioEffectHelper.openSoundQualitySettings(context) },
+                    pressedScale = 0.90f,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFFFFB300).copy(alpha = 0.25f))
+                ) {
+                    Text(
+                        text = "SETUP",
+                        color = Color(0xFFFFB300),
+                        fontFamily = ModernSansFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    if (isUsbRoutingDisabled) Color(0xFF00E676).copy(alpha = 0.12f)
+                    else Color(0xFFFFB300).copy(alpha = 0.12f)
+                )
+                .padding(12.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            val statusColor = if (isUsbRoutingDisabled) Color(0xFF00E676) else Color(0xFFFFB300)
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    GlyphWarning(color = statusColor, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isUsbRoutingDisabled) {
+                            "Phone Speaker Coexistence Active"
+                        } else {
+                            "Phone Speaker Coexistence"
+                        },
+                        color = statusColor,
+                        fontFamily = ModernSansFont,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (isUsbRoutingDisabled) {
+                        "Notifications & other apps play cleanly on the full-stereo phone speaker while your USB DAC stays bit-perfect in tsrossa."
+                    } else {
+                        "Turn ON 'Disable USB audio routing' in Developer Options for full-stereo phone speaker alerts & media across other apps."
+                    },
+                    color = com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant(),
+                    fontFamily = ModernSansFont,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+            }
+            if (!isUsbRoutingDisabled) {
+                Spacer(modifier = Modifier.width(8.dp))
+                TactileBox(
+                    onClick = { PhoneSpeakerRoutingCoordinator.openDeveloperOptionsForUsbRouting(context) },
                     pressedScale = 0.90f,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier

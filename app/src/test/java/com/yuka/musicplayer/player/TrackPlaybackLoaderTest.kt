@@ -77,4 +77,19 @@ class TrackPlaybackLoaderTest {
         assertFalse(isLongOther)
         assertEquals("Couldn't play this track (error -99)", msgOther)
     }
+
+    @Test
+    fun `shouldReconcilePlayingState protects in-flight transitions while recovering true engine mismatches`() {
+        assertFalse(shouldReconcilePlayingState(uiPlaying = true, nativePlaying = true, hasTrack = true, isTransitionInFlight = false))
+        assertFalse(shouldReconcilePlayingState(uiPlaying = false, nativePlaying = false, hasTrack = true, isTransitionInFlight = false))
+        assertFalse(shouldReconcilePlayingState(uiPlaying = false, nativePlaying = true, hasTrack = false, isTransitionInFlight = false))
+
+        // While playAudio/resumeAudio is starting up optimistically (ui=true, native=false), do not revert to false
+        assertFalse(shouldReconcilePlayingState(uiPlaying = true, nativePlaying = false, hasTrack = true, isTransitionInFlight = true))
+        assertTrue(shouldReconcilePlayingState(uiPlaying = true, nativePlaying = false, hasTrack = true, isTransitionInFlight = false))
+
+        // If native is actively playing while UI shows paused (BUG-04), always recover uiPlaying -> true
+        assertTrue(shouldReconcilePlayingState(uiPlaying = false, nativePlaying = true, hasTrack = true, isTransitionInFlight = false))
+        assertTrue(shouldReconcilePlayingState(uiPlaying = false, nativePlaying = true, hasTrack = true, isTransitionInFlight = true))
+    }
 }

@@ -25,7 +25,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -38,6 +37,7 @@ import com.yuka.musicplayer.audio.compressor.CompressorConfig
 import com.yuka.musicplayer.model.TrackInfo
 import com.yuka.musicplayer.player.PlaybackStateHolder
 import com.yuka.musicplayer.ui.components.nav.MiniDismissDragState
+import com.yuka.musicplayer.ui.components.nav.MiniPlayerPlaySlideOverlay
 import com.yuka.musicplayer.ui.components.nav.MiniPlayerView
 import com.yuka.musicplayer.ui.diagnostics.DacTelemetryState
 import com.yuka.musicplayer.ui.theme.OtoMotion
@@ -90,17 +90,16 @@ internal fun AnchoredPlayerSheetLayer(
     onOpenQueue: () -> Unit,
     onQueueDragFractionChanged: (Float) -> Unit,
     onQueueDragEnd: ((Float, Float, Boolean) -> Unit)? = null,
-    onSheetDragDelta: (Float) -> Unit,
+    onSheetDragDelta: (Float, Boolean) -> Unit,
     onSheetDragEnd: (Float, Boolean) -> Unit,
     onSheetDragCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Pre-allocated rounded shapes (2dp coarse buckets) eliminate offscreen stencil thrash during drag
+    // Pre-allocated rounded shapes (2dp coarse buckets) eliminate offscreen stencil thrash & clip toggles during drag
     val cachedSheetShapes = remember {
         Array(10) { bucket ->
             val radius = (bucket * 2).dp
-            if (bucket == 0) RectangleShape
-            else RoundedCornerShape(topStart = radius, topEnd = radius)
+            RoundedCornerShape(topStart = radius, topEnd = radius)
         }
     }
     val currentSheetProgressProvider by rememberUpdatedState(sheetProgressProvider)
@@ -159,9 +158,9 @@ internal fun AnchoredPlayerSheetLayer(
                             alpha = visAlpha * dismissAlpha
                         }
                         val topDp = OtoSheetChoreography.computeSheetTopCornerDp(p)
-                        val bucket = if (p > 0.55f) 0 else (topDp / 2f).roundToInt().coerceIn(0, 9)
+                        val bucket = (topDp / 2f).roundToInt().coerceIn(0, 9)
                         shape = cachedSheetShapes[bucket]
-                        clip = bucket > 0
+                        clip = true
                     }
                     .onGloballyPositioned { coords ->
                         boundsHolder.updateSheetCoords(coords)
@@ -215,7 +214,7 @@ internal fun AnchoredPlayerSheetLayer(
                     onOpenQueue = onOpenQueue,
                     onQueueDragFractionChanged = onQueueDragFractionChanged,
                     onQueueDragEnd = onQueueDragEnd,
-                    onSheetVerticalDragDelta = onSheetDragDelta,
+                    onSheetVerticalDragDelta = { deltaY -> onSheetDragDelta(deltaY, false) },
                     onSheetVerticalDragEnd = { velocityY -> onSheetDragEnd(velocityY, false) },
                     onSheetVerticalDragCancel = onSheetDragCancel,
                     sheetProgressProvider = currentSheetProgressProvider,
@@ -250,13 +249,13 @@ internal fun AnchoredPlayerSheetLayer(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .zIndex(if (isSheetInExpandedTouchZone) 0f else 1.5f)
+                            .zIndex(if (isSheetInExpandedTouchZone || currentSheetProgressProvider() > 0.08f) 0f else 1.5f)
                             .graphicsLayer {
                                 val p = currentSheetProgressProvider().coerceIn(0f, 1f)
-                                alpha = if (isColdStartExpand || p >= 0.14f) {
+                                alpha = if (isColdStartExpand || p >= 0.08f) {
                                     0f
                                 } else {
-                                    OtoSheetChoreography.computeMiniControlsAlpha(p)
+                                    OtoSheetChoreography.computeMiniContentAlpha(p)
                                 }
                             }
                     ) {
@@ -279,7 +278,7 @@ internal fun AnchoredPlayerSheetLayer(
                             onPlayPrev = playbackState.playPrev,
                             onNavigateToNowPlaying = { playbackState.isNowPlayingExpanded = true },
                             onStopAndDismiss = onStopAndDismiss,
-                            onSheetPullUpDelta = onSheetDragDelta,
+                            onSheetPullUpDelta = { deltaY -> onSheetDragDelta(deltaY, true) },
                             onSheetPullUpEnd = { velocityY -> onSheetDragEnd(velocityY, true) },
                             onSheetPullUpCancel = onSheetDragCancel
                         )
@@ -299,6 +298,17 @@ internal fun AnchoredPlayerSheetLayer(
                         .graphicsLayer {
                             alpha = if (isColdStartExpand) 0f else 1f
                         }
+                )
+
+                MiniPlayerPlaySlideOverlay(
+                    isPlaying = playbackState.isPlaying,
+                    sheetProgressProvider = currentSheetProgressProvider,
+                    travelHeightPx = travelHeightPx,
+                    isColdStartExpand = isColdStartExpand,
+                    dockedChromeVisibilityProvider = { dockedChromeVisibility.value },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .zIndex(2f)
                 )
             }
         }

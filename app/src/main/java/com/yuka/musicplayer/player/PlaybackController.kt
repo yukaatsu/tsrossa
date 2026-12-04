@@ -15,9 +15,11 @@ import com.yuka.musicplayer.player.queue.QueueHelper
 import com.yuka.musicplayer.util.MusicLibraryDatabaseHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -37,9 +39,17 @@ internal class PlaybackController(
         private set
 
     private val playbackGeneration = AtomicLong(0L)
+    private var resumeJob: Job? = null
+    private val resumeInFlight = AtomicBoolean(false)
+
+    fun isPlaybackTransitionInFlight(): Boolean =
+        trackLoader.hasActivePlayInFlight() || resumeInFlight.get()
 
     fun stopEngineAsync() {
         val stopGen = playbackGeneration.incrementAndGet()
+        resumeJob?.cancel()
+        resumeInFlight.set(false)
+        trackLoader.invalidateActivePlayRequest()
         coroutineScope.launch(Dispatchers.IO) {
             if (playbackGeneration.get() != stopGen || AudioPlayerManager.isPlaying) return@launch
             audioEngine.stopAudio()
@@ -53,8 +63,11 @@ internal class PlaybackController(
                 state.playbackLibraryFiles
             } else {
                 val playable = libraryState.playableFiles
-                state.playbackLibraryFiles = playable
-                playable
+                if (playable.isNotEmpty()) {
+                    state.playbackLibraryFiles = playable
+                    AudioPlayerManager.playbackLibraryFiles = playable
+                }
+                state.playbackLibraryFiles
             }
         }
         PlaybackSource.PLAYLIST -> {
@@ -84,6 +97,8 @@ internal class PlaybackController(
         )
         state.shuffledList = deck
         state.currentShuffleIndex = idx
+        AudioPlayerManager.shuffledList = deck
+        AudioPlayerManager.currentShuffleIndex = idx
     }
 
     private fun getNextTrackFile(isAutoAdvance: Boolean, consumeQueue: Boolean): Pair<File?, Boolean> {
@@ -108,6 +123,8 @@ internal class PlaybackController(
             AudioPlayerManager.priorityQueue = result.updatedQueue
             state.shuffledList = result.updatedShuffledList
             state.currentShuffleIndex = result.updatedShuffleIndex
+            AudioPlayerManager.shuffledList = result.updatedShuffledList
+            AudioPlayerManager.currentShuffleIndex = result.updatedShuffleIndex
         }
         return Pair(result.nextFile, result.fromPriorityQueue)
     }
@@ -122,11 +139,18 @@ internal class PlaybackController(
     }
 
     private fun blockPlaybackForDisconnectedDac(showNotice: Boolean, reason: String) {
+        resumeJob?.cancel()
+        resumeInFlight.set(false)
         trackLoader.cancelAll()
         preloadCoordinator.cancelAndClear()
         audioEngine.pauseAudio()
         state.isPlaying = false
         AudioPlayerManager.isPlaying = false
+        PlaybackServiceBridge.syncForegroundServiceState(
+            context = context,
+            isPlaying = false,
+            hasActiveTrack = state.currentTrack != null
+        )
         if (showNotice) {
             state.showDacRequiredNoticeDialog = true
         }
@@ -153,6 +177,8 @@ internal class PlaybackController(
             return
         }
         playbackGeneration.incrementAndGet()
+        resumeJob?.cancel()
+        resumeInFlight.set(false)
         shuffleOverride?.let { state.isShuffleEnabled = it }
         val resolvedSource = targetSource ?: source ?: AudioPlayerManager.currentPlaybackSource
         val explicitPlaylistId = playlistId?.takeIf { it.isNotBlank() }
@@ -181,6 +207,7 @@ internal class PlaybackController(
         val libraryContextChanged = if (resolvedSource == PlaybackSource.LIBRARY && !queueContextFiles.isNullOrEmpty()) {
             val changed = QueueHelper.hasFilePathListChanged(state.playbackLibraryFiles, queueContextFiles)
             state.playbackLibraryFiles = queueContextFiles
+            AudioPlayerManager.playbackLibraryFiles = queueContextFiles
             changed
         } else {
             false
@@ -189,17 +216,24 @@ internal class PlaybackController(
         if (sourceChanged || playlistChanged || libraryContextChanged) {
             state.shuffledList = emptyList()
             state.currentShuffleIndex = -1
+            AudioPlayerManager.shuffledList = emptyList()
+            AudioPlayerManager.currentShuffleIndex = -1
             audioEngine.clearNextTrack()
         }
 
         if (resolvedSource == PlaybackSource.LIBRARY &&
             (state.playbackLibraryFiles.isEmpty() || state.playbackLibraryFiles.none { it.absolutePath == file.absolutePath })
         ) {
-            state.playbackLibraryFiles = libraryState.playableFiles
+            val playable = libraryState.playableFiles
+            if (playable.isNotEmpty()) {
+                state.playbackLibraryFiles = playable
+                AudioPlayerManager.playbackLibraryFiles = playable
+            }
         }
 
         if (!fromPriorityQueue || state.sequenceAnchorTrackFile == null) {
             state.sequenceAnchorTrackFile = file
+            AudioPlayerManager.sequenceAnchorTrackFile = file
         }
         if (recordHistory && state.currentTrack?.file != null && state.currentTrack?.file?.absolutePath != file.absolutePath) {
             state.playbackHistory.add(state.currentTrack!!.file)
@@ -211,10 +245,14 @@ internal class PlaybackController(
             val trackIdx = QueueHelper.indexOfTrack(state.shuffledList, file)
             if (state.shuffledList.size == currentActiveList.size && trackIdx != -1) {
                 state.currentShuffleIndex = trackIdx
+                AudioPlayerManager.currentShuffleIndex = trackIdx
             } else {
                 val remaining = currentActiveList.filter { it.absolutePath != file.absolutePath }.shuffled()
-                state.shuffledList = listOf(file) + remaining
+                val newDeck = listOf(file) + remaining
+                state.shuffledList = newDeck
                 state.currentShuffleIndex = 0
+                AudioPlayerManager.shuffledList = newDeck
+                AudioPlayerManager.currentShuffleIndex = 0
             }
         }
 
@@ -241,6 +279,13 @@ internal class PlaybackController(
         state.currentTrack = initialTrackObj
         AudioPlayerManager.currentTrack = initialTrackObj
         state.playbackPositionHolder.forceSet(if (initialSeekSeconds > 0.0) initialSeekSeconds else 0.0)
+        if (slideUpBarrierUntilMs == 0L) {
+            PlaybackServiceBridge.syncForegroundServiceState(
+                context = context,
+                isPlaying = true,
+                hasActiveTrack = true
+            )
+        }
 
         trackLoader.startPlaybackAndMetadata(
             file = file,
@@ -268,6 +313,11 @@ internal class PlaybackController(
             audioEngine.pauseAudio()
             state.isPlaying = false
             AudioPlayerManager.isPlaying = false
+            PlaybackServiceBridge.syncForegroundServiceState(
+                context = context,
+                isPlaying = false,
+                hasActiveTrack = state.currentTrack != null
+            )
             stopEngineAsync()
         }
     }
@@ -294,6 +344,7 @@ internal class PlaybackController(
             repeatMode = state.repeatMode
         )
         state.currentShuffleIndex = result.updatedShuffleIndex
+        AudioPlayerManager.currentShuffleIndex = result.updatedShuffleIndex
         if (result.prevFile != null) {
             playTrack(result.prevFile, isAutoAdvance = false, recordHistory = false, source = currentSource)
         } else {
@@ -324,31 +375,57 @@ internal class PlaybackController(
 
     fun sharedOnTogglePlay() {
         if (state.isPlaying) {
+            playbackGeneration.incrementAndGet()
+            resumeJob?.cancel()
+            resumeInFlight.set(false)
+            trackLoader.invalidateActivePlayRequest()
             audioEngine.pauseAudio()
             state.playbackPositionHolder.forceSet(audioEngine.getPosition())
             state.isPlaying = false
+            AudioPlayerManager.isPlaying = false
             state.pausedByTransientLoss = false
             PlaybackActivityRecorder.onPlaybackPaused()
+            PlaybackServiceBridge.syncForegroundServiceState(
+                context = context,
+                isPlaying = false,
+                hasActiveTrack = state.currentTrack != null
+            )
         } else if (!canProceedWithDacPlayback(AudioPlayerManager.isDacConnected)) {
             blockPlaybackForDisconnectedDac(showNotice = true, reason = "Toggle play blocked")
         } else {
+            resumeJob?.cancel()
+            trackLoader.invalidateActivePlayRequest()
             val resumeGen = playbackGeneration.incrementAndGet()
+            resumeInFlight.set(true)
             val dur = state.currentTrack?.durationSeconds ?: 0.0
             val savedResumePos = if (state.playbackPositionHolder.positionSeconds > 0.5 &&
                 (dur <= 0.0 || state.playbackPositionHolder.positionSeconds < dur - 1.0)
             ) state.playbackPositionHolder.positionSeconds else -1.0
 
-            coroutineScope.launch(Dispatchers.IO) {
-                if (playbackGeneration.get() != resumeGen) return@launch
-                val resumed = audioEngine.resumeAudio()
-                withContext(Dispatchers.Main) {
-                    if (resumed) {
-                        state.isPlaying = true
-                        PlaybackActivityRecorder.onPlaybackResumed(AudioPlayerManager.activeDacIdentity)
-                    } else {
-                        state.currentTrack?.file?.let { file ->
-                            playTrack(file = file, isAutoAdvance = false, source = state.currentPlaybackSource, initialSeekSeconds = savedResumePos)
+            resumeJob = coroutineScope.launch(Dispatchers.IO) {
+                try {
+                    if (playbackGeneration.get() != resumeGen) return@launch
+                    val resumed = audioEngine.resumeAudio()
+                    withContext(Dispatchers.Main) {
+                        if (playbackGeneration.get() != resumeGen) return@withContext
+                        if (resumed) {
+                            state.isPlaying = true
+                            AudioPlayerManager.isPlaying = true
+                            PlaybackActivityRecorder.onPlaybackResumed(AudioPlayerManager.activeDacIdentity)
+                            PlaybackServiceBridge.syncForegroundServiceState(
+                                context = context,
+                                isPlaying = true,
+                                hasActiveTrack = state.currentTrack != null
+                            )
+                        } else {
+                            state.currentTrack?.file?.let { file ->
+                                playTrack(file = file, isAutoAdvance = false, source = state.currentPlaybackSource, initialSeekSeconds = savedResumePos)
+                            }
                         }
+                    }
+                } finally {
+                    if (playbackGeneration.get() == resumeGen) {
+                        resumeInFlight.set(false)
                     }
                 }
             }
@@ -368,7 +445,13 @@ internal class PlaybackController(
                 state.isPlaying = false
                 AudioPlayerManager.isPlaying = false
                 state.currentTrack = null
+                AudioPlayerManager.currentTrack = null
                 state.playbackPositionHolder.forceSet(0.0)
+                PlaybackServiceBridge.syncForegroundServiceState(
+                    context = context,
+                    isPlaying = false,
+                    hasActiveTrack = false
+                )
                 stopEngineAsync()
             } else {
                 state.playNext(false)
@@ -378,8 +461,10 @@ internal class PlaybackController(
         state.priorityQueue = state.priorityQueue.filterNot { it.absolutePath in deletedPaths }
         AudioPlayerManager.priorityQueue = state.priorityQueue
         state.shuffledList = state.shuffledList.filterNot { it.absolutePath in deletedPaths }
+        AudioPlayerManager.shuffledList = state.shuffledList
         state.playbackHistory.removeAll { it.absolutePath in deletedPaths }
         state.playbackLibraryFiles = state.playbackLibraryFiles.filterNot { it.absolutePath in deletedPaths }
+        AudioPlayerManager.playbackLibraryFiles = state.playbackLibraryFiles
         libraryState.scannedLibraryItems = libraryState.scannedLibraryItems.filterNot { it.file.absolutePath in deletedPaths }
 
         coroutineScope.launch(Dispatchers.IO) {
@@ -415,10 +500,14 @@ internal class PlaybackController(
             AudioPlayerManager.priorityQueue = state.priorityQueue
         } else {
             state.sequenceAnchorTrackFile = nextFile
+            AudioPlayerManager.sequenceAnchorTrackFile = nextFile
             if (state.isShuffleEnabled && state.shuffledList.isNotEmpty()) {
                 val idx = QueueHelper.indexOfTrack(state.shuffledList, nextFile)
                 val effectiveIdx = if (idx != -1) idx else state.shuffledList.indexOfFirst(matchesPath)
-                if (effectiveIdx != -1) state.currentShuffleIndex = effectiveIdx
+                if (effectiveIdx != -1) {
+                    state.currentShuffleIndex = effectiveIdx
+                    AudioPlayerManager.currentShuffleIndex = effectiveIdx
+                }
             }
         }
 
@@ -447,16 +536,29 @@ internal class PlaybackController(
         AudioPlayerManager.isPlaying = true
         state.currentTrack = initialTrackObj
         AudioPlayerManager.currentTrack = initialTrackObj
-        AudioPlayerManager.notifyStateChanged()
         state.playbackPositionHolder.forceSet(0.0)
+        PlaybackServiceBridge.syncForegroundServiceState(
+            context = context,
+            isPlaying = true,
+            hasActiveTrack = true
+        )
 
         trackLoader.refreshTransitionMetadata(file = nextFile, onCommitted = ::syncPreparedNextTrack)
     }
 
     fun handleUsbStallFault() {
         PlaybackActivityRecorder.onPlaybackPaused()
+        resumeJob?.cancel()
+        resumeInFlight.set(false)
+        trackLoader.invalidateActivePlayRequest()
         state.isPlaying = false
+        AudioPlayerManager.isPlaying = false
         audioEngine.pauseAudio()
+        PlaybackServiceBridge.syncForegroundServiceState(
+            context = context,
+            isPlaying = false,
+            hasActiveTrack = state.currentTrack != null
+        )
         coroutineScope.launch(Dispatchers.IO) {
             AudioPlayerManager.usbAudioController.forceReconnectActiveDevice()
         }

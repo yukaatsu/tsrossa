@@ -76,4 +76,28 @@ internal object PhoneSpeakerRoutingPolicy {
         if (!communicationDeviceApplied) return true
         return audioMode != AudioManager.MODE_NORMAL
     }
+
+    /**
+     * Returns true when a real cellular/VoIP phone call or incoming ringtone owns audio mode,
+     * so tsrossa never overrides communication routing during active calls.
+     */
+    fun shouldYieldToSystemCallMode(audioMode: Int): Boolean =
+        audioMode == AudioManager.MODE_IN_CALL || audioMode == AudioManager.MODE_RINGTONE
+
+    /**
+     * Android 10–16 blocks hidden `AudioSystem.setForceUse` and ignores `setCommunicationDevice(SPEAKER)`
+     * while `mode == MODE_NORMAL`. Entering `MODE_IN_COMMUNICATION` is therefore needed as a compatibility
+     * fallback whenever the user has not yet enabled OS `Disable USB audio routing`.
+     */
+    fun shouldActivateCommunicationModeFallback(
+        sdkInt: Int,
+        isUsbRoutingDisabledByOs: Boolean,
+        currentAudioMode: Int
+    ): Boolean {
+        if (isUsbRoutingDisabledByOs) return false
+        if (shouldYieldToSystemCallMode(currentAudioMode)) return false
+        return sdkInt >= Build.VERSION_CODES.Q &&
+            (currentAudioMode == AudioManager.MODE_NORMAL ||
+                currentAudioMode == AudioManager.MODE_IN_COMMUNICATION)
+    }
 }

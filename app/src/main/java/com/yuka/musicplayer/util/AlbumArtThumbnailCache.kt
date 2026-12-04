@@ -23,8 +23,8 @@ import java.util.concurrent.ConcurrentHashMap
 object AlbumArtThumbnailCache {
     private const val MAX_NEGATIVE_CACHE_ENTRIES = 4096
 
-    private val decodeSemaphore = Semaphore(2)
-    private val diskDecodeSemaphore = Semaphore(3)
+    private val decodeSemaphore = Semaphore(3)
+    private val diskDecodeSemaphore = Semaphore(4)
     private val maxMemory = (Runtime.getRuntime().maxMemory() / 1024).toInt()
     private val cacheSize = (maxMemory / 8).coerceIn(16 * 1024, 48 * 1024)
 
@@ -181,7 +181,7 @@ object AlbumArtThumbnailCache {
         TrackBackdropAndHeroCache.prepareTrackVisuals(filePath, knownLastModified, diskCacheDir)
 
     suspend fun prewarmLibraryThumbnails(items: List<ScannedMusicItem>) = withContext(Dispatchers.IO) {
-        delay(1200)
+        delay(600)
         var coldDecodeCount = 0
         var prewarmedCount = 0
         for (item in items) {
@@ -192,15 +192,92 @@ object AlbumArtThumbnailCache {
             val dir = diskCacheDir
             val hasDiskHit = dir != null && key != null && File(dir, "${key}_thumb_96.jpg").exists()
             if (!hasDiskHit && coldDecodeCount >= 16) continue
-            loadThumbnail(path, targetSizePx = 96, knownLastModified = item.dateModified)
-            if (!hasDiskHit) coldDecodeCount++
-            prewarmedCount++
-            if (prewarmedCount % 3 == 0) {
-                yield()
-                delay(20)
+            if (hasDiskHit) {
+                loadDiskCachedThumbnailOnly(path, knownLastModified = item.dateModified)
+            } else {
+                loadThumbnail(path, targetSizePx = 96, knownLastModified = item.dateModified)
+                coldDecodeCount++
             }
-            if (prewarmedCount >= 36) break
+            prewarmedCount++
+            if (prewarmedCount % 4 == 0) {
+                yield()
+                delay(12)
+            }
+            if (prewarmedCount >= 120) break
         }
+    }
+
+    /**
+     * Zero-audio-extraction fast-path reading only already-cached `96x96 RGB_565` JPEG thumbnails from disk.
+     * Safe to run while a LazyColumn/LazyGrid fling is active without triggering `MediaMetadataRetriever`.
+     */
+    suspend fun loadDiskCachedThumbnailOnly(
+        filePath: String,
+        knownLastModified: Long = 0L
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        if (filePath.isEmpty() || negativeCache[filePath] == true) return@withContext null
+
+        lruCache.get(filePath)?.let { bmp ->
+            if (!ramImageBitmapMap.containsKey(filePath)) {
+                ramImageBitmapMap[filePath] = bmp.asImageBitmap()
+            }
+            return@withContext bmp
+        }
+
+        val dir = diskCacheDir ?: return@withContext null
+        val lastMod = resolveLastModified(filePath, knownLastModified) ?: return@withContext null
+        val key = cacheKey(filePath, lastMod)
+        readDiskThumbnailOrNegativeMarker(
+            filePath = filePath,
+            key = key,
+            dir = dir,
+            diskSuffix = "thumb_96.jpg",
+            isHighResCard = false,
+            targetLru = lruCache,
+            targetRamMap = ramImageBitmapMap
+        ).first
+    }
+
+    private fun resolveLastModified(filePath: String, knownLastModified: Long): Long? {
+        if (knownLastModified > 0L) return knownLastModified
+        val f = File(filePath)
+        if (!f.exists()) {
+            markMissingArt(filePath)
+            return null
+        }
+        return f.lastModified()
+    }
+
+    private suspend fun readDiskThumbnailOrNegativeMarker(
+        filePath: String,
+        key: String,
+        dir: File,
+        diskSuffix: String,
+        isHighResCard: Boolean,
+        targetLru: BitmapLruCache,
+        targetRamMap: ConcurrentHashMap<String, ImageBitmap>
+    ): Pair<Bitmap?, Boolean> = diskDecodeSemaphore.withPermit {
+        val noArtMarker = File(dir, "${key}.noart")
+        if (noArtMarker.exists()) {
+            markMissingArt(filePath)
+            return@withPermit null to true
+        }
+
+        val diskThumb = File(dir, "${key}_$diskSuffix")
+        if (diskThumb.exists() && diskThumb.length() > 0) {
+            try {
+                val opts = BitmapFactory.Options().apply {
+                    inPreferredConfig = if (isHighResCard) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
+                }
+                val decoded = BitmapFactory.decodeFile(diskThumb.absolutePath, opts)
+                if (decoded != null) {
+                    targetLru.put(filePath, decoded)
+                    targetRamMap[filePath] = decoded.asImageBitmap()
+                    return@withPermit decoded to true
+                }
+            } catch (_: Throwable) {}
+        }
+        null to false
     }
 
     suspend fun loadBackdropSourceBitmap(
@@ -343,40 +420,19 @@ object AlbumArtThumbnailCache {
         }
 
         val dir = diskCacheDir
-        val lastMod = if (knownLastModified > 0L) knownLastModified else {
-            val f = File(filePath)
-            if (!f.exists()) {
-                markMissingArt(filePath)
-                return null
-            }
-            f.lastModified()
-        }
+        val lastMod = resolveLastModified(filePath, knownLastModified) ?: return null
         val key = cacheKey(filePath, lastMod)
 
         if (dir != null) {
-            val diskDecoded = diskDecodeSemaphore.withPermit {
-                val noArtMarker = File(dir, "${key}.noart")
-                if (noArtMarker.exists()) {
-                    markMissingArt(filePath)
-                    return@withPermit null to true
-                }
-
-                val diskThumb = File(dir, "${key}_$diskSuffix")
-                if (diskThumb.exists() && diskThumb.length() > 0) {
-                    try {
-                        val opts = BitmapFactory.Options().apply {
-                            inPreferredConfig = if (isHighResCard) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
-                        }
-                        val decoded = BitmapFactory.decodeFile(diskThumb.absolutePath, opts)
-                        if (decoded != null) {
-                            targetLru.put(filePath, decoded)
-                            targetRamMap[filePath] = decoded.asImageBitmap()
-                            return@withPermit decoded to true
-                        }
-                    } catch (_: Throwable) {}
-                }
-                null to false
-            }
+            val diskDecoded = readDiskThumbnailOrNegativeMarker(
+                filePath = filePath,
+                key = key,
+                dir = dir,
+                diskSuffix = diskSuffix,
+                isHighResCard = isHighResCard,
+                targetLru = targetLru,
+                targetRamMap = targetRamMap
+            )
             if (diskDecoded.second) {
                 return diskDecoded.first
             }

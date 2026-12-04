@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +49,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.File
 
+private enum class SheetDragOrigin {
+    NONE,
+    FROM_MINI,
+    FROM_TRACK
+}
+
 /**
  * Single unified 4-layer Oto Music 5.1.8 sheet host controlling:
  * 1. Backdrop Dim Scrim
@@ -76,6 +83,7 @@ internal fun NowPlayingSheetHost(
     fallbackBackdropBitmap: androidx.compose.ui.graphics.ImageBitmap? = null,
     showLyrics: Boolean? = null,
     onShowLyricsChange: ((Boolean) -> Unit)? = null,
+    progressBridge: NowPlayingProgressBridge? = null,
     onQueueDragFractionChanged: (Float) -> Unit = {},
     onQueueDragEnd: ((Float, Float, Boolean) -> Unit)? = null,
     onNavClick: (ViewState) -> Unit,
@@ -158,12 +166,22 @@ internal fun NowPlayingSheetHost(
     val sheetProgressAnim = remember {
         Animatable(if (playbackState.isNowPlayingVisible) 1f else 0f)
     }
-    var isActivelyDragging by remember { mutableStateOf(false) }
+    var activeDragOrigin by remember { mutableStateOf(SheetDragOrigin.NONE) }
+    val isActivelyDragging = activeDragOrigin != SheetDragOrigin.NONE
     val liveDragProgress = remember { mutableFloatStateOf(if (playbackState.isNowPlayingVisible) 1f else 0f) }
     val effectiveSheetProgressProvider: () -> Float = remember {
-        { if (isActivelyDragging) liveDragProgress.floatValue else sheetProgressAnim.value }
+        { if (activeDragOrigin != SheetDragOrigin.NONE) liveDragProgress.floatValue else sheetProgressAnim.value }
+    }
+    LaunchedEffect(progressBridge, effectiveSheetProgressProvider) {
+        progressBridge?.progressProvider = effectiveSheetProgressProvider
+    }
+    LaunchedEffect(currentTrack == null) {
+        if (currentTrack == null) {
+            activeDragOrigin = SheetDragOrigin.NONE
+        }
     }
     var activeSettleJob by remember { mutableStateOf<Job?>(null) }
+    var settleGeneration by remember { mutableIntStateOf(0) }
     val lastHandledVisibleRef = remember { object { var value = playbackState.isNowPlayingVisible } }
     val dragProgressTracker = remember { object { var latest = 0f } }
     val miniSurfaceColor = m3SurfaceContainerHigh().copy(alpha = 1f)
@@ -176,8 +194,8 @@ internal fun NowPlayingSheetHost(
     val shouldMountScrim by remember { derivedStateOf { effectiveSheetProgressProvider() > 0.001f } }
     val shouldMountMiniPlayer by remember {
         derivedStateOf {
-            (dockedChromeVisibility.value > 0.01f || isActivelyDragging) &&
-                (effectiveSheetProgressProvider() < 0.25f || isActivelyDragging)
+            (dockedChromeVisibility.value > 0.01f || activeDragOrigin == SheetDragOrigin.FROM_MINI) &&
+                (effectiveSheetProgressProvider() < 0.18f || activeDragOrigin == SheetDragOrigin.FROM_MINI)
         }
     }
     val shouldMountBottomNav by remember {
@@ -222,33 +240,40 @@ internal fun NowPlayingSheetHost(
                 lastHandledVisibleRef.value = expanded
                 playbackState.isNowPlayingExpanded = expanded
             }
+            val settleToken = ++settleGeneration
             activeSettleJob?.cancel()
             activeSettleJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                val current = startProgress ?: sheetProgressAnim.value
-                if (startProgress != null && startProgress != sheetProgressAnim.value) {
-                    sheetProgressAnim.snapTo(startProgress)
-                }
-                isActivelyDragging = false
-                val motionSpec = OtoSheetChoreography.selectSettleMotionSpec(
-                    currentProgress = current,
-                    targetProgress = target,
-                    velocityYPxPerSec = velocityY,
-                    travelHeightPx = travelHeightPx
-                )
-                if (motionSpec.durationMs <= 0) {
-                    sheetProgressAnim.snapTo(target)
-                } else {
-                    val easing = if (motionSpec.useQuinticFlingCurve) {
-                        OtoSheetChoreography.OtoQuinticOutEasing
-                    } else {
-                        OtoSheetChoreography.TapSheetEasing
+                try {
+                    val current = startProgress ?: sheetProgressAnim.value
+                    if (startProgress != null && startProgress != sheetProgressAnim.value) {
+                        sheetProgressAnim.snapTo(startProgress)
                     }
-                    sheetProgressAnim.animateTo(
-                        targetValue = target,
-                        animationSpec = tween(durationMillis = motionSpec.durationMs, easing = easing)
+                    activeDragOrigin = SheetDragOrigin.NONE
+                    val motionSpec = OtoSheetChoreography.selectSettleMotionSpec(
+                        currentProgress = current,
+                        targetProgress = target,
+                        velocityYPxPerSec = velocityY,
+                        travelHeightPx = travelHeightPx
                     )
+                    if (motionSpec.durationMs <= 0) {
+                        sheetProgressAnim.snapTo(target)
+                    } else {
+                        val easing = if (motionSpec.useQuinticFlingCurve) {
+                            OtoSheetChoreography.OtoQuinticOutEasing
+                        } else {
+                            OtoSheetChoreography.TapSheetEasing
+                        }
+                        sheetProgressAnim.animateTo(
+                            targetValue = target,
+                            animationSpec = tween(durationMillis = motionSpec.durationMs, easing = easing)
+                        )
+                    }
+                    isColdStartExpand = false
+                } finally {
+                    if (settleGeneration == settleToken && activeDragOrigin == SheetDragOrigin.NONE) {
+                        isColdStartExpand = false
+                    }
                 }
-                isColdStartExpand = false
             }
         }
 
@@ -330,7 +355,7 @@ internal fun NowPlayingSheetHost(
             onOpenQueue = onOpenQueue,
             onQueueDragFractionChanged = onQueueDragFractionChanged,
             onQueueDragEnd = onQueueDragEnd,
-            onSheetDragDelta = { deltaY ->
+            onSheetDragDelta = { deltaY, fromMini ->
                 isColdStartExpand = false
                 if (!isActivelyDragging) {
                     activeSettleJob?.cancel()
@@ -338,7 +363,7 @@ internal fun NowPlayingSheetHost(
                     val current = sheetProgressAnim.value
                     dragProgressTracker.latest = current
                     liveDragProgress.floatValue = current
-                    isActivelyDragging = true
+                    activeDragOrigin = if (fromMini) SheetDragOrigin.FROM_MINI else SheetDragOrigin.FROM_TRACK
                 }
                 val next = (dragProgressTracker.latest + NowPlayingSheetPhysics.computeSheetProgressDelta(deltaY, travelHeightPx))
                     .coerceIn(0f, 1f)

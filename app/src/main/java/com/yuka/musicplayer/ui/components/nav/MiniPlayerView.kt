@@ -113,10 +113,6 @@ internal fun MiniPlayerView(
         modifier = modifier
             .fillMaxWidth()
             .height(64.dp)
-            .graphicsLayer {
-                val p = currentSheetProgressProvider().coerceIn(0f, 1f)
-                alpha = if (p >= 0.14f) 0f else OtoSheetChoreography.computeMiniControlsAlpha(p)
-            }
             .then(gestureModifier)
     ) {
         Row(
@@ -137,7 +133,7 @@ internal fun MiniPlayerView(
                     translationX = dragXAnim.value * 0.45f
                     val p = currentSheetProgressProvider()
                     alpha = if (currentIsLyricsActive) {
-                        OtoSheetChoreography.computeMiniControlsAlpha(p)
+                        OtoSheetChoreography.remapClamped(p, 0f, 0.06f, 1f, 0f)
                     } else if (p > 0.0005f) {
                         0f
                     } else {

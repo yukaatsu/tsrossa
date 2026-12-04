@@ -21,6 +21,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 internal data class TrackLoadCallbacks(
     val onPlaybackStarted: (playRequestId: Long, hwActive: Boolean, hwSupported: Boolean) -> Unit,
@@ -71,12 +73,21 @@ internal class TrackPlaybackLoader(
     private val state: PlaybackStateHolder,
     private val dacVolumeState: DacVolumeState
 ) {
-    private var playRequestId = 0L
+    private val playRequestId = AtomicLong(0L)
+    private val activePlayInFlight = AtomicBoolean(false)
     private var playJob: Job? = null
     private var metadataJob: Job? = null
 
-    fun cancelAll() {
+    fun hasActivePlayInFlight(): Boolean = activePlayInFlight.get()
+
+    fun invalidateActivePlayRequest() {
+        playRequestId.incrementAndGet()
         playJob?.cancel()
+        activePlayInFlight.set(false)
+    }
+
+    fun cancelAll() {
+        invalidateActivePlayRequest()
         metadataJob?.cancel()
     }
 
@@ -88,94 +99,120 @@ internal class TrackPlaybackLoader(
         onPreparedNextSync: () -> Unit,
         onAutoAdvanceOnFormatError: () -> Unit
     ) {
-        val currentPlayId = ++playRequestId
+        val currentPlayId = playRequestId.incrementAndGet()
         playJob?.cancel()
+        activePlayInFlight.set(true)
         playJob = coroutineScope.launch(Dispatchers.IO) {
-            var result = audioEngine.playAudio(file.absolutePath)
-            if (result == -3) {
-                AppLogger.w(
-                    "USB",
-                    "playAudio returned -3 (USB negotiation failed). Triggering self-healing DAC FD reopen..."
-                )
-                val reconnected = AudioPlayerManager.usbAudioController.forceReconnectActiveDevice()
-                delay(if (reconnected) 120L else 200L)
-                result = audioEngine.playAudio(file.absolutePath)
-            }
-
-            when {
-                result == 0 -> {
-                    if (currentPlayId != playRequestId) return@launch
-                    if (initialSeekSeconds > 0.0) {
-                        audioEngine.seekTo(initialSeekSeconds)
-                    }
-                    AppLogger.i("AUDIO", "playAudio SUCCESS: ${file.name}")
-                    val hwActive = audioEngine.isHardwareVolumeActive()
-                    val hwSupported = audioEngine.isHardwareVolumeSupported()
-                    val remPlay = slideUpBarrierUntilMs - SystemClock.uptimeMillis()
-                    if (remPlay > 0L) delay(remPlay)
-
-                    withContext(Dispatchers.Main) {
-                        if (currentPlayId != playRequestId) return@withContext
-                        state.isPlaying = true
-                        AudioPlayerManager.isPlaying = true
-                        if (initialSeekSeconds > 0.0) {
-                            state.playbackPositionHolder.forceSet(initialSeekSeconds)
-                        }
-                        state.formatIncompatibleError = null
-                        dacVolumeState.isHardwareVolumeActive = hwActive
-                        dacVolumeState.isHardwareVolumeSupported = hwSupported
-                        val activeTrack = state.currentTrack
-                        PlaybackActivityRecorder.onTrackPlaybackStarted(
-                            filePath = file.absolutePath,
-                            title = activeTrack?.title?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension,
-                            artist = activeTrack?.artist.orEmpty(),
-                            album = activeTrack?.album.orEmpty(),
-                            albumArtist = activeTrack?.albumArtist.orEmpty(),
-                            formatLabel = activeTrack?.codec?.takeIf { it.isNotBlank() } ?: file.extension.uppercase(),
-                            sampleRateHz = activeTrack?.sampleRateHz ?: 0,
-                            bitDepth = activeTrack?.bitDepth ?: 0,
-                            durationMs = ((activeTrack?.durationSeconds ?: 0.0) * 1000.0).toLong().coerceAtLeast(0L),
-                            dacIdentity = AudioPlayerManager.activeDacIdentity
-                        )
-                        onPreparedNextSync()
-                    }
-                }
-                result == -2 -> {
-                    if (currentPlayId != playRequestId) return@launch
-                    AppLogger.w("AUDIO", "playAudio FORMAT REFUSED: ${file.name} (${state.formatIncompatibleError})")
-                    withContext(Dispatchers.Main) {
-                        if (currentPlayId != playRequestId) return@withContext
-                        state.isPlaying = false
-                        AudioPlayerManager.isPlaying = false
-                        Toast.makeText(
-                            context,
-                            state.formatIncompatibleError ?: "Format not supported by DAC",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        if (isAutoAdvance) onAutoAdvanceOnFormatError()
-                    }
-                }
-                else -> {
-                    if (currentPlayId != playRequestId) return@launch
-                    AppLogger.e("AUDIO", "playAudio FAILED code=$result: ${file.name}")
-                    val (msg, isLong) = resolvePlaybackErrorMessage(
-                        resultCode = result,
-                        lastUsbDiag = audioEngine.getLastUsbDiagnostic(),
-                        isAndroid11Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
-                        isAllFilesAccessMissing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !isAllFilesAccessGranted(context),
-                        hasBasicStoragePermission = checkStoragePermission(context),
-                        isFileReadable = file.canRead()
+            try {
+                var result = audioEngine.playAudio(file.absolutePath)
+                if (result == -3) {
+                    AppLogger.w(
+                        "USB",
+                        "playAudio returned -3 (USB negotiation failed). Triggering self-healing DAC FD reopen..."
                     )
-                    withContext(Dispatchers.Main) {
-                        if (currentPlayId != playRequestId) return@withContext
-                        state.isPlaying = false
-                        AudioPlayerManager.isPlaying = false
-                        Toast.makeText(
-                            context,
-                            msg,
-                            if (isLong) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
-                        ).show()
+                    val reconnected = AudioPlayerManager.usbAudioController.forceReconnectActiveDevice()
+                    delay(if (reconnected) 120L else 200L)
+                    result = audioEngine.playAudio(file.absolutePath)
+                }
+
+                when {
+                    result == 0 -> {
+                        if (currentPlayId != playRequestId.get()) return@launch
+                        if (initialSeekSeconds > 0.0) {
+                            audioEngine.seekTo(initialSeekSeconds)
+                        }
+                        AppLogger.i("AUDIO", "playAudio SUCCESS: ${file.name}")
+                        val hwActive = audioEngine.isHardwareVolumeActive()
+                        val hwSupported = audioEngine.isHardwareVolumeSupported()
+                        val remPlay = slideUpBarrierUntilMs - SystemClock.uptimeMillis()
+                        if (remPlay > 0L) delay(remPlay)
+
+                        withContext(Dispatchers.Main) {
+                            if (currentPlayId != playRequestId.get()) return@withContext
+                            state.isPlaying = true
+                            AudioPlayerManager.isPlaying = true
+                            if (initialSeekSeconds > 0.0) {
+                                state.playbackPositionHolder.forceSet(initialSeekSeconds)
+                            }
+                            state.formatIncompatibleError = null
+                            dacVolumeState.isHardwareVolumeActive = hwActive
+                            dacVolumeState.isHardwareVolumeSupported = hwSupported
+                            val activeTrack = state.currentTrack
+                            PlaybackActivityRecorder.onTrackPlaybackStarted(
+                                filePath = file.absolutePath,
+                                title = activeTrack?.title?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension,
+                                artist = activeTrack?.artist.orEmpty(),
+                                album = activeTrack?.album.orEmpty(),
+                                albumArtist = activeTrack?.albumArtist.orEmpty(),
+                                formatLabel = activeTrack?.codec?.takeIf { it.isNotBlank() } ?: file.extension.uppercase(),
+                                sampleRateHz = activeTrack?.sampleRateHz ?: 0,
+                                bitDepth = activeTrack?.bitDepth ?: 0,
+                                durationMs = ((activeTrack?.durationSeconds ?: 0.0) * 1000.0).toLong().coerceAtLeast(0L),
+                                dacIdentity = AudioPlayerManager.activeDacIdentity
+                            )
+                            PlaybackServiceBridge.syncForegroundServiceState(
+                                context = context,
+                                isPlaying = true,
+                                hasActiveTrack = state.currentTrack != null
+                            )
+                            onPreparedNextSync()
+                        }
                     }
+                    result == -2 -> {
+                        if (currentPlayId != playRequestId.get()) return@launch
+                        AppLogger.w("AUDIO", "playAudio FORMAT REFUSED: ${file.name} (${state.formatIncompatibleError})")
+                        withContext(Dispatchers.Main) {
+                            if (currentPlayId != playRequestId.get()) return@withContext
+                            if (!audioEngine.isPlaying()) {
+                                state.isPlaying = false
+                                AudioPlayerManager.isPlaying = false
+                                PlaybackServiceBridge.syncForegroundServiceState(
+                                    context = context,
+                                    isPlaying = false,
+                                    hasActiveTrack = state.currentTrack != null
+                                )
+                            }
+                            Toast.makeText(
+                                context,
+                                state.formatIncompatibleError ?: "Format not supported by DAC",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            if (isAutoAdvance) onAutoAdvanceOnFormatError()
+                        }
+                    }
+                    else -> {
+                        if (currentPlayId != playRequestId.get()) return@launch
+                        AppLogger.e("AUDIO", "playAudio FAILED code=$result: ${file.name}")
+                        val (msg, isLong) = resolvePlaybackErrorMessage(
+                            resultCode = result,
+                            lastUsbDiag = audioEngine.getLastUsbDiagnostic(),
+                            isAndroid11Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
+                            isAllFilesAccessMissing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !isAllFilesAccessGranted(context),
+                            hasBasicStoragePermission = checkStoragePermission(context),
+                            isFileReadable = file.canRead()
+                        )
+                        withContext(Dispatchers.Main) {
+                            if (currentPlayId != playRequestId.get()) return@withContext
+                            if (!audioEngine.isPlaying()) {
+                                state.isPlaying = false
+                                AudioPlayerManager.isPlaying = false
+                                PlaybackServiceBridge.syncForegroundServiceState(
+                                    context = context,
+                                    isPlaying = false,
+                                    hasActiveTrack = state.currentTrack != null
+                                )
+                            }
+                            Toast.makeText(
+                                context,
+                                msg,
+                                if (isLong) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+            } finally {
+                if (currentPlayId == playRequestId.get()) {
+                    activePlayInFlight.set(false)
                 }
             }
         }
@@ -192,7 +229,8 @@ internal class TrackPlaybackLoader(
         file: File,
         onCommitted: () -> Unit
     ) {
-        val currentPlayId = playRequestId
+        invalidateActivePlayRequest()
+        val currentPlayId = playRequestId.get()
         launchMetadataLoad(
             file = file,
             expectedPlayId = currentPlayId,
@@ -217,22 +255,21 @@ internal class TrackPlaybackLoader(
                 "AUDIO",
                 "Decoded ${file.extension.uppercase()} stream: ${file.name} (${metadata.sampleRateHz} Hz, ${metadata.bitDepth}-bit, ${metadata.bitrateKbps} kbps)"
             )
+            // Pre-scale notification & MediaSession bitmaps off the Main thread before committing UI/notification update.
+            MediaNotificationHelper.getSafeCoverArt(metadata.coverArt, file.absolutePath, maxDimension = 1024)
+            MediaNotificationHelper.getSafeCoverArt(metadata.coverArt, file.absolutePath, maxDimension = 512)
+
             val remMeta = slideUpBarrierUntilMs - SystemClock.uptimeMillis()
             if (remMeta > 0L) delay(remMeta)
 
             withContext(Dispatchers.Main) {
-                if (expectedPlayId != playRequestId) return@withContext
+                if (expectedPlayId != playRequestId.get()) return@withContext
                 state.currentTrack = metadata
                 AudioPlayerManager.currentTrack = metadata
                 PlaybackActivityRecorder.onTrackMetadataEnriched(metadata)
                 onCommitExtra?.invoke()
-                if (onCommitExtra != null) {
-                    AudioPlayerManager.notifyStateChanged()
-                }
+                AudioPlayerManager.notifyStateChanged()
             }
-            // Pre-scale notification bitmaps AFTER UI track state commits so AlbumArtHero renders immediately.
-            MediaNotificationHelper.getSafeCoverArt(metadata.coverArt, file.absolutePath, maxDimension = 1024)
-            MediaNotificationHelper.getSafeCoverArt(metadata.coverArt, file.absolutePath, maxDimension = 512)
         }
     }
 }

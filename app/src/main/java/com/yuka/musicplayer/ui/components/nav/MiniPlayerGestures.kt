@@ -151,115 +151,130 @@ internal fun rememberMiniPlayerGestureModifier(
                 val velocityTracker = VelocityTracker()
                 velocityTracker.addPosition(down.uptimeMillis, Offset.Zero)
                 var pointerUpCleanly = false
+                var handledGestureEnd = false
 
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Main)
-                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                    if (!change.pressed) {
-                        pointerUpCleanly = !change.isConsumed
-                        break
-                    }
-                    if (change.isConsumed) {
-                        lockedAxis = -1
-                        break
-                    }
-                    val localDelta = change.positionChange()
-                    val coords = hostCoordsRef.value?.takeIf { it.isAttached }
-                    val windowY = coords?.localToWindow(change.position)?.y
-                    val rawDy = if (windowY != null) {
-                        rawYTracker.update(windowY)
-                    } else {
-                        rawYTracker.update(startWindowY + rawYTracker.cumulativeDeltaY + localDelta.y)
-                    }
-                    totalDx += localDelta.x
-                    totalDy = rawYTracker.cumulativeDeltaY
-                    velocityTracker.addPosition(change.uptimeMillis, Offset(totalDx, totalDy))
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                        if (!change.pressed) {
+                            pointerUpCleanly = !change.isConsumed
+                            break
+                        }
+                        if (change.isConsumed) {
+                            lockedAxis = -1
+                            break
+                        }
+                        val localDelta = change.positionChange()
+                        val coords = hostCoordsRef.value?.takeIf { it.isAttached }
+                        val windowY = coords?.localToWindow(change.position)?.y
+                        val rawDy = if (windowY != null) {
+                            rawYTracker.update(windowY)
+                        } else {
+                            rawYTracker.update(startWindowY + rawYTracker.cumulativeDeltaY + localDelta.y)
+                        }
+                        totalDx += localDelta.x
+                        totalDy = rawYTracker.cumulativeDeltaY
+                        velocityTracker.addPosition(change.uptimeMillis, Offset(totalDx, totalDy))
 
-                    if (lockedAxis == 0 && (abs(totalDx) > slopPx || abs(totalDy) > slopPx)) {
-                        lockedAxis = if (abs(totalDx) > abs(totalDy)) 1 else 2
+                        if (lockedAxis == 0 && (abs(totalDx) > slopPx || abs(totalDy) > slopPx)) {
+                            lockedAxis = if (abs(totalDx) > abs(totalDy)) 1 else 2
+                        }
+
+                        if (lockedAxis == 1) {
+                            change.consume()
+                            dismissDragState.isDraggingDown = false
+                            dismissDragState.liveDragY = 0f
+                            gestureScope.launch {
+                                dragXAnim.snapTo(totalDx.coerceIn(-maxHorizontalDragPx, maxHorizontalDragPx))
+                                dismissDragState.dragYAnim.snapTo(0f)
+                            }
+                        } else if (lockedAxis == 2) {
+                            change.consume()
+                            val pullUpHandler = currentOnPullUpDelta
+                            verticalSubMode = lockMiniPlayerVerticalSubMode(verticalSubMode, totalDy)
+                            if (verticalSubMode == 1 && pullUpHandler != null) {
+                                if (dismissDragState.isDraggingDown || dismissDragState.liveDragY != 0f) {
+                                    dismissDragState.isDraggingDown = false
+                                    dismissDragState.liveDragY = 0f
+                                }
+                                pullUpHandler(rawDy)
+                            } else {
+                                dismissDragState.isDraggingDown = true
+                                dismissDragState.liveDragY = totalDy.coerceAtLeast(0f)
+                            }
+                        }
                     }
 
-                    if (lockedAxis == 1) {
-                        change.consume()
+                    val velocity = velocityTracker.calculateVelocity()
+                    var dismissed = false
+                    when {
+                        lockedAxis == 0 && pointerUpCleanly -> currentOnExpand()
+                        verticalSubMode == 1 -> {
+                            handledGestureEnd = true
+                            val endHandler = currentOnPullUpEnd
+                            if (endHandler != null) {
+                                endHandler(velocity.y)
+                            } else if (totalDy <= -expandThresholdPx) {
+                                currentOnExpand()
+                            }
+                        }
+                        lockedAxis == 1 || lockedAxis == 2 -> {
+                            val action = resolveMiniPlayerGesture(
+                                lockedAxis = lockedAxis,
+                                totalDx = totalDx,
+                                totalDy = totalDy,
+                                horizontalThresholdPx = horizontalThresholdPx,
+                                expandThresholdPx = expandThresholdPx,
+                                dismissThresholdPx = localDismissThresholdPx,
+                                velocityX = velocity.x
+                            )
+                            when (action) {
+                                MiniPlayerGestureAction.SKIP_NEXT -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    currentOnPlayNext()
+                                }
+                                MiniPlayerGestureAction.SKIP_PREV -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    currentOnPlayPrev()
+                                }
+                                MiniPlayerGestureAction.EXPAND_NOW_PLAYING -> currentOnExpand()
+                                MiniPlayerGestureAction.DISMISS_STOP -> {
+                                    dismissed = true
+                                    currentOnDismiss()
+                                }
+                                MiniPlayerGestureAction.NONE -> Unit
+                            }
+                        }
+                        else -> {
+                            if (verticalSubMode == 1) {
+                                handledGestureEnd = true
+                                currentOnPullUpCancel?.invoke()
+                            }
+                        }
+                    }
+
+                    if (!dismissed) {
+                        val settledDragY = dismissDragState.currentOffsetY()
                         dismissDragState.isDraggingDown = false
                         dismissDragState.liveDragY = 0f
                         gestureScope.launch {
-                            dragXAnim.snapTo(totalDx.coerceIn(-maxHorizontalDragPx, maxHorizontalDragPx))
-                            dismissDragState.dragYAnim.snapTo(0f)
-                        }
-                    } else if (lockedAxis == 2) {
-                        change.consume()
-                        val pullUpHandler = currentOnPullUpDelta
-                        verticalSubMode = lockMiniPlayerVerticalSubMode(verticalSubMode, totalDy)
-                        if (verticalSubMode == 1 && pullUpHandler != null) {
-                            if (dismissDragState.isDraggingDown || dismissDragState.liveDragY != 0f) {
-                                dismissDragState.isDraggingDown = false
-                                dismissDragState.liveDragY = 0f
+                            launch { dragXAnim.animateTo(0f, OtoMotion.TactileSpring) }
+                            launch {
+                                if (settledDragY != dismissDragState.dragYAnim.value) {
+                                    dismissDragState.dragYAnim.snapTo(settledDragY)
+                                }
+                                dismissDragState.dragYAnim.animateTo(0f, OtoMotion.SheetSettleSpring)
                             }
-                            pullUpHandler(rawDy)
-                        } else {
-                            dismissDragState.isDraggingDown = true
-                            dismissDragState.liveDragY = totalDy.coerceAtLeast(0f)
                         }
                     }
-                }
-
-                val velocity = velocityTracker.calculateVelocity()
-                var dismissed = false
-                when {
-                    lockedAxis == 0 && pointerUpCleanly -> currentOnExpand()
-                    verticalSubMode == 1 -> {
-                        val endHandler = currentOnPullUpEnd
-                        if (endHandler != null) {
-                            endHandler(velocity.y)
-                        } else if (totalDy <= -expandThresholdPx) {
-                            currentOnExpand()
-                        }
+                } finally {
+                    if (!handledGestureEnd && verticalSubMode == 1) {
+                        currentOnPullUpCancel?.invoke()
                     }
-                    lockedAxis == 1 || lockedAxis == 2 -> {
-                        val action = resolveMiniPlayerGesture(
-                            lockedAxis = lockedAxis,
-                            totalDx = totalDx,
-                            totalDy = totalDy,
-                            horizontalThresholdPx = horizontalThresholdPx,
-                            expandThresholdPx = expandThresholdPx,
-                            dismissThresholdPx = localDismissThresholdPx,
-                            velocityX = velocity.x
-                        )
-                        when (action) {
-                            MiniPlayerGestureAction.SKIP_NEXT -> {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                currentOnPlayNext()
-                            }
-                            MiniPlayerGestureAction.SKIP_PREV -> {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                currentOnPlayPrev()
-                            }
-                            MiniPlayerGestureAction.EXPAND_NOW_PLAYING -> currentOnExpand()
-                            MiniPlayerGestureAction.DISMISS_STOP -> {
-                                dismissed = true
-                                currentOnDismiss()
-                            }
-                            MiniPlayerGestureAction.NONE -> Unit
-                        }
-                    }
-                    else -> {
-                        if (verticalSubMode == 1) currentOnPullUpCancel?.invoke()
-                    }
-                }
-
-                if (!dismissed) {
-                    val settledDragY = dismissDragState.currentOffsetY()
-                    dismissDragState.isDraggingDown = false
-                    dismissDragState.liveDragY = 0f
-                    gestureScope.launch {
-                        launch { dragXAnim.animateTo(0f, OtoMotion.TactileSpring) }
-                        launch {
-                            if (settledDragY != dismissDragState.dragYAnim.value) {
-                                dismissDragState.dragYAnim.snapTo(settledDragY)
-                            }
-                            dismissDragState.dragYAnim.animateTo(0f, OtoMotion.SheetSettleSpring)
-                        }
+                    if (dismissDragState.isDraggingDown) {
+                        dismissDragState.isDraggingDown = false
+                        dismissDragState.liveDragY = 0f
                     }
                 }
             }

@@ -350,4 +350,66 @@ class OtoSheetChoreographyTest {
             prev = cur
         }
     }
+
+    @Test
+    fun computeMiniPlayExitFrame_slidesPurelyHorizontallyAndReversesSymmetrically() {
+        val maxSlide = 156f
+        val travelHeightPx = 2100f
+
+        val atZero = OtoSheetChoreography.computeMiniPlayExitFrame(0f, maxSlide, travelHeightPx)
+        val atEnd = OtoSheetChoreography.computeMiniPlayExitFrame(0.25f, maxSlide, travelHeightPx)
+        assertFalse(atZero.visible)
+        assertFalse(atEnd.visible)
+        assertEquals(1f, atZero.alpha, 1e-4f)
+        assertEquals(0f, atZero.translationXPx, 1e-4f)
+        assertEquals(0f, atEnd.alpha, 1e-4f)
+        assertEquals(maxSlide, atEnd.translationXPx, 1e-3f)
+
+        val mid = OtoSheetChoreography.computeMiniPlayExitFrame(0.125f, maxSlide, travelHeightPx)
+        assertTrue(mid.visible)
+        assertEquals(0.5f, mid.alpha, 1e-3f)
+        assertEquals(maxSlide * 0.5f, mid.translationXPx, 1e-3f)
+
+        // Screen Y stays locked (0px vertical drift) while sheet slides up or down
+        var prevX = atZero.translationXPx
+        var prevAlpha = atZero.alpha
+        for (p in listOf(0.01f, 0.08f, 0.125f, 0.20f, 0.24f)) {
+            val frame = OtoSheetChoreography.computeMiniPlayExitFrame(p, maxSlide, travelHeightPx)
+            assertTrue(frame.visible)
+            assertTrue(frame.translationXPx > prevX)
+            assertTrue(frame.alpha < prevAlpha)
+            val screenOffsetFromTop = ((1f - p) * travelHeightPx) + frame.counterTranslationYPx
+            assertEquals("Vertical screen offset must stay constant at p=$p", travelHeightPx, screenOffsetFromTop, 1e-3f)
+            prevX = frame.translationXPx
+            prevAlpha = frame.alpha
+        }
+    }
+
+    @Test
+    fun computeMorphMetaFrame_interpolatesLinearlyAcrossLyricsTopAnchor() {
+        val density = 3f
+        val miniMeta = MorphMetaRect(
+            left = 62.5f * density,
+            top = 13f * density,
+            width = 169f * density,
+            height = 38f * density,
+            titleFontSizeSp = 14.5f,
+            artistFontSizeSp = 12f,
+            centered = false
+        )
+        val lyricsTopHeroMeta = MorphMetaRect(
+            left = 28f * density,
+            top = 92f * density,
+            width = 310f * density,
+            height = 48f * density,
+            titleFontSizeSp = 22f,
+            artistFontSizeSp = 15f,
+            centered = false
+        )
+
+        val mid = OtoSheetChoreography.computeMorphMetaFrame(0.5f, miniMeta, lyricsTopHeroMeta)
+        assertTrue(mid.visible)
+        assertEquals((miniMeta.top + lyricsTopHeroMeta.top) * 0.5f, mid.top, 0.5f)
+        assertEquals((miniMeta.left + lyricsTopHeroMeta.left) * 0.5f, mid.left, 0.5f)
+    }
 }

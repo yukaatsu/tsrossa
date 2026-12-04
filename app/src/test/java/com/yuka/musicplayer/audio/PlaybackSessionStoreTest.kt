@@ -20,6 +20,7 @@ class PlaybackSessionStoreTest {
         assertFalse(store.current.isDacConnected)
 
         val queued = File("/music/track1.flac")
+        val libTracks = listOf(File("/music/track0.flac"), queued, File("/music/track2.flac"))
         store.update {
             it.copy(
                 isPlaying = true,
@@ -27,7 +28,11 @@ class PlaybackSessionStoreTest {
                 currentPlaybackSource = PlaybackSource.PLAYLIST,
                 activePlayingPlaylistId = "pl_1",
                 playlistPaths = listOf(queued.absolutePath),
-                priorityQueue = listOf(queued)
+                priorityQueue = listOf(queued),
+                playbackLibraryFiles = libTracks,
+                shuffledList = libTracks.reversed(),
+                currentShuffleIndex = 1,
+                sequenceAnchorTrackFile = queued
             )
         }
 
@@ -37,6 +42,9 @@ class PlaybackSessionStoreTest {
         assertEquals(PlaybackSource.PLAYLIST, updated.currentPlaybackSource)
         assertEquals("pl_1", updated.activePlayingPlaylistId)
         assertEquals(1, updated.priorityQueue.size)
+        assertEquals(3, updated.playbackLibraryFiles.size)
+        assertEquals(1, updated.currentShuffleIndex)
+        assertEquals(queued, updated.sequenceAnchorTrackFile)
 
         store.resetSession()
         val afterReset = store.state.value
@@ -44,6 +52,10 @@ class PlaybackSessionStoreTest {
         assertFalse(afterReset.isDacConnected)
         assertNull(afterReset.currentTrack)
         assertTrue(afterReset.priorityQueue.isEmpty())
+        assertTrue(afterReset.playbackLibraryFiles.isEmpty())
+        assertTrue(afterReset.shuffledList.isEmpty())
+        assertEquals(-1, afterReset.currentShuffleIndex)
+        assertNull(afterReset.sequenceAnchorTrackFile)
     }
 
     @Test

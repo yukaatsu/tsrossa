@@ -9,10 +9,20 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import com.yuka.musicplayer.core.logging.AppLogger
+import com.yuka.musicplayer.util.AlbumArtThumbnailCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+
+internal fun shouldPushNotificationUpdate(
+    force: Boolean,
+    trackPathChanged: Boolean,
+    titleChanged: Boolean,
+    coverChanged: Boolean,
+    playingChanged: Boolean,
+    elapsedMs: Long
+): Boolean = force || trackPathChanged || titleChanged || coverChanged || playingChanged || elapsedMs >= 300L
 
 class AudioForegroundService : Service() {
 
@@ -22,7 +32,9 @@ class AudioForegroundService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
 
     private var lastNotificationTime = 0L
+    private var lastNotificationTrackPath: String? = null
     private var lastNotificationTrackTitle: String? = null
+    private var lastNotificationCoverIdentity: Int = 0
     private var lastNotificationIsPlaying: Boolean? = null
     @Volatile
     private var isStopped = false
@@ -85,8 +97,20 @@ class AudioForegroundService : Service() {
         val isPlaying = AudioPlayerManager.isPlaying ||
             (AudioPlayerManager.isInitialized && AudioPlayerManager.audioEngine.isPlaying())
 
-        val trackChanged = (track?.title != lastNotificationTrackTitle)
-        if (trackChanged) {
+        val trackPath = track?.file?.absolutePath
+        val resolvedCover = track?.coverArt?.takeIf { !it.isRecycled }
+            ?: trackPath?.let { path ->
+                AlbumArtThumbnailCache.getHeroCoverBitmap(path)?.takeIf { !it.isRecycled }
+                    ?: AlbumArtThumbnailCache.get(path)?.takeIf { !it.isRecycled }
+            }
+        val coverIdentity = resolvedCover?.let { System.identityHashCode(it) } ?: 0
+
+        val trackPathChanged = trackPath != lastNotificationTrackPath
+        val titleChanged = track?.title != lastNotificationTrackTitle
+        val coverChanged = coverIdentity != lastNotificationCoverIdentity
+        val playingChanged = isPlaying != lastNotificationIsPlaying
+
+        if (trackPathChanged || titleChanged) {
             mediaSessionController?.cachedSeekPosSec = null
         }
 
@@ -96,11 +120,21 @@ class AudioForegroundService : Service() {
             mediaSessionController?.stopPositionHeartbeat()
         }
 
-        if (!force && !trackChanged && now - lastNotificationTime < 300L && isPlaying == lastNotificationIsPlaying) {
+        if (!shouldPushNotificationUpdate(
+                force = force,
+                trackPathChanged = trackPathChanged,
+                titleChanged = titleChanged,
+                coverChanged = coverChanged,
+                playingChanged = playingChanged,
+                elapsedMs = now - lastNotificationTime
+            )
+        ) {
             return
         }
         lastNotificationTime = now
+        lastNotificationTrackPath = trackPath
         lastNotificationTrackTitle = track?.title
+        lastNotificationCoverIdentity = coverIdentity
         lastNotificationIsPlaying = isPlaying
 
         val manager = getSystemService(NotificationManager::class.java)
