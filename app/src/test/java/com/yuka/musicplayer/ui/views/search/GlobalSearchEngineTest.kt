@@ -150,6 +150,21 @@ class GlobalSearchEngineTest {
         assertTrue(fuzzyAlbumRes.isEmptyFor(SearchCategoryTab.PLAYLISTS))
         val folderTarget = SearchDrilldownTarget.Folder(allRes.folders.first())
         assertEquals("Dawn", folderTarget.folder.folderName)
+
+        // Switching to ALBUMS retains only query-matching albums and reports no-match accurately
+        val onAlbumsTab = GlobalSearchEngine.search(
+            query = "Kind of Blu",
+            activeCategory = SearchCategoryTab.ALBUMS,
+            allTracks = items,
+            albumIndex = albums,
+            artistIndex = artists,
+            folderIndex = folders,
+            allPlaylists = playlists
+        )
+        assertEquals(1, onAlbumsTab.albums.size)
+        assertEquals("Kind of Blue", onAlbumsTab.albums.first().albumName)
+        assertFalse(onAlbumsTab.isEmptyFor(SearchCategoryTab.ALBUMS))
+        assertTrue(onAlbumsTab.isEmptyFor(SearchCategoryTab.ARTISTS))
     }
 
     @Test

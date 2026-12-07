@@ -84,6 +84,7 @@ fun TsrossaApp(audioEngine: AudioEngine) {
     val rootExitGuard = remember { RootBackExitGuard(windowMs = 2000L) }
     val navigateToTab: (ViewState) -> Unit = remember(settingsState) {
         { targetView ->
+            modalState.playlistDetailReturnToOrigin = false
             val attachedTabs = settingsState.navBarTabs
             if (targetView in attachedTabs) {
                 if (targetView == ViewState.PLAYLIST && viewState == ViewState.PLAYLIST && modalState.activeDetailPlaylistId != null) {
@@ -385,8 +386,7 @@ fun TsrossaApp(audioEngine: AudioEngine) {
                     libraryState.selectedPlaylistId = playlistId
                     modalState.pendingOpenPlaylistId = playlistId
                     navigateToTab(ViewState.PLAYLIST)
-                },
-                onNavigateToModularPage = navigateToTab
+                }
             )
 
             NowPlayingSheetHost(

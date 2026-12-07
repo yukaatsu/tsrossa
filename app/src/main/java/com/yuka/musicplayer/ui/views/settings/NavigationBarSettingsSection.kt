@@ -17,11 +17,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -165,158 +166,14 @@ internal fun NavigationBarSettingsSection(
 
         Column(verticalArrangement = Arrangement.spacedBy(OtoRadii.GroupedGap)) {
             attachedTabs.forEachIndexed { index, state ->
-                val spec = resolveNavTabSpec(state)
-                val canMoveUp = index > 0
-                val canMoveDown = index < attachedTabs.lastIndex
-                val removable = !spec.isMandatory && canRemoveMore
+                key(state) {
+                    val spec = resolveNavTabSpec(state)
+                    val canMoveUp = index > 0
+                    val canMoveDown = index < attachedTabs.lastIndex
+                    val removable = !spec.isMandatory && canRemoveMore
 
-                OtoGroupedCard(
-                    position = resolveGroupedPosition(index, attachedTabs.size),
-                    containerColor = m3SurfaceContainerLow()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(accent.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            ModularTabGlyph(
-                                viewState = state,
-                                color = accent,
-                                filled = true,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = spec.title,
-                                    color = m3OnSurface(),
-                                    fontFamily = ModernSansFont,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (spec.isMandatory) {
-                                    Text(
-                                        text = "REQUIRED",
-                                        color = accent,
-                                        fontFamily = ModernSansFont,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 9.5.sp,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(accent.copy(alpha = 0.15f))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = spec.subtitle,
-                                color = m3OnSurfaceVariant(),
-                                fontFamily = ModernSansFont,
-                                fontSize = 11.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        TactileBox(
-                            onClick = {
-                                if (canMoveUp) {
-                                    val updated = attachedTabs.toMutableList()
-                                    val temp = updated[index - 1]
-                                    updated[index - 1] = updated[index]
-                                    updated[index] = temp
-                                    onNavBarTabsChange(updated)
-                                }
-                            },
-                            enabled = canMoveUp,
-                            pressedScale = 0.88f,
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(m3SurfaceContainerHigh())
-                                .alpha(if (canMoveUp) 1f else 0.35f)
-                        ) {
-                            GlyphChevronDown(
-                                color = m3OnSurface(),
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .rotate(180f)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        TactileBox(
-                            onClick = {
-                                if (canMoveDown) {
-                                    val updated = attachedTabs.toMutableList()
-                                    val temp = updated[index + 1]
-                                    updated[index + 1] = updated[index]
-                                    updated[index] = temp
-                                    onNavBarTabsChange(updated)
-                                }
-                            },
-                            enabled = canMoveDown,
-                            pressedScale = 0.88f,
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(m3SurfaceContainerHigh())
-                                .alpha(if (canMoveDown) 1f else 0.35f)
-                        ) {
-                            GlyphChevronDown(
-                                color = m3OnSurface(),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        TactileBox(
-                            onClick = {
-                                if (removable) {
-                                    onNavBarTabsChange(attachedTabs.filterNot { it == state })
-                                }
-                            },
-                            enabled = removable,
-                            pressedScale = 0.88f,
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(m3SurfaceContainerHigh())
-                                .alpha(if (removable) 1f else 0.30f)
-                        ) {
-                            GlyphClose(
-                                color = if (removable) m3OnSurface() else m3OnSurfaceVariant(),
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (availableSpecs.isNotEmpty()) {
-            OtoSectionEyebrow(
-                text = if (canAddMore) "AVAILABLE PAGES" else "AVAILABLE PAGES (MAX $MAX_NAV_BAR_TABS REACHED)",
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(OtoRadii.GroupedGap)) {
-                availableSpecs.forEachIndexed { index, spec ->
                     OtoGroupedCard(
-                        position = resolveGroupedPosition(index, availableSpecs.size),
+                        position = resolveGroupedPosition(index, attachedTabs.size),
                         containerColor = m3SurfaceContainerLow()
                     ) {
                         Row(
@@ -329,27 +186,45 @@ internal fun NavigationBarSettingsSection(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(m3SurfaceContainerHigh()),
+                                    .background(accent.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 ModularTabGlyph(
-                                    viewState = spec.viewState,
-                                    color = m3OnSurfaceVariant(),
-                                    filled = false,
+                                    viewState = state,
+                                    color = accent,
+                                    filled = true,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = spec.title,
-                                    color = m3OnSurface(),
-                                    fontFamily = ModernSansFont,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = spec.title,
+                                        color = m3OnSurface(),
+                                        fontFamily = ModernSansFont,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (spec.isMandatory) {
+                                        Text(
+                                            text = "REQUIRED",
+                                            color = accent,
+                                            fontFamily = ModernSansFont,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.5.sp,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(accent.copy(alpha = 0.15f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = spec.subtitle,
                                     color = m3OnSurfaceVariant(),
@@ -359,27 +234,52 @@ internal fun NavigationBarSettingsSection(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            TactileBox(
+                            Spacer(modifier = Modifier.width(6.dp))
+                            NavTabCircleActionButton(
+                                enabled = canMoveUp,
                                 onClick = {
-                                    if (canAddMore) {
-                                        onNavBarTabsChange(attachedTabs + spec.viewState)
-                                    }
-                                },
-                                enabled = canAddMore,
-                                pressedScale = 0.92f,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (canAddMore) accent else m3SurfaceContainerHigh())
-                                    .alpha(if (canAddMore) 1f else 0.40f)
-                            ) {
-                                Text(
-                                    text = "Add",
-                                    color = if (canAddMore) onAccent else m3OnSurfaceVariant(),
-                                    fontFamily = ModernSansFont,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp
+                                    val updated = attachedTabs.toMutableList()
+                                    val temp = updated[index - 1]
+                                    updated[index - 1] = updated[index]
+                                    updated[index] = temp
+                                    onNavBarTabsChange(updated)
+                                }
+                            ) { fgColor ->
+                                GlyphChevronDown(
+                                    color = fgColor,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .rotate(180f)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            NavTabCircleActionButton(
+                                enabled = canMoveDown,
+                                onClick = {
+                                    val updated = attachedTabs.toMutableList()
+                                    val temp = updated[index + 1]
+                                    updated[index + 1] = updated[index]
+                                    updated[index] = temp
+                                    onNavBarTabsChange(updated)
+                                }
+                            ) { fgColor ->
+                                GlyphChevronDown(
+                                    color = fgColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            NavTabCircleActionButton(
+                                enabled = removable,
+                                disabledBgAlpha = 0.45f,
+                                disabledFgAlpha = 0.40f,
+                                onClick = {
+                                    onNavBarTabsChange(attachedTabs.filterNot { it == state })
+                                }
+                            ) { fgColor ->
+                                GlyphClose(
+                                    color = fgColor,
+                                    modifier = Modifier.size(14.dp)
                                 )
                             }
                         }
@@ -387,5 +287,118 @@ internal fun NavigationBarSettingsSection(
                 }
             }
         }
+
+        if (availableSpecs.isNotEmpty()) {
+            OtoSectionEyebrow(
+                text = if (canAddMore) "AVAILABLE PAGES" else "AVAILABLE PAGES (MAX $MAX_NAV_BAR_TABS REACHED)",
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+
+            val addPillShape = RoundedCornerShape(50)
+            val addPillBg = if (canAddMore) accent else m3SurfaceContainerHigh().copy(alpha = 0.96f)
+            val addPillBorder = if (canAddMore) Color.Transparent else m3SubtleFill(0.22f)
+            val addPillFg = if (canAddMore) onAccent else m3OnSurfaceVariant().copy(alpha = 0.62f)
+
+            Column(verticalArrangement = Arrangement.spacedBy(OtoRadii.GroupedGap)) {
+                availableSpecs.forEachIndexed { index, spec ->
+                    key(spec.viewState) {
+                        OtoGroupedCard(
+                            position = resolveGroupedPosition(index, availableSpecs.size),
+                            containerColor = m3SurfaceContainerLow()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(m3SurfaceContainerHigh()),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    ModularTabGlyph(
+                                        viewState = spec.viewState,
+                                        color = m3OnSurfaceVariant(),
+                                        filled = false,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = spec.title,
+                                        color = m3OnSurface(),
+                                        fontFamily = ModernSansFont,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = spec.subtitle,
+                                        color = m3OnSurfaceVariant(),
+                                        fontFamily = ModernSansFont,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                TactileBox(
+                                    onClick = {
+                                        if (canAddMore) {
+                                            onNavBarTabsChange(attachedTabs + spec.viewState)
+                                        }
+                                    },
+                                    enabled = canAddMore,
+                                    pressedScale = 0.92f,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+                                    modifier = Modifier
+                                        .clip(addPillShape)
+                                        .background(addPillBg, addPillShape)
+                                        .border(1.dp, addPillBorder, addPillShape)
+                                ) {
+                                    Text(
+                                        text = "Add",
+                                        color = addPillFg,
+                                        fontFamily = ModernSansFont,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavTabCircleActionButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    disabledBgAlpha: Float = 0.50f,
+    disabledFgAlpha: Float = 0.45f,
+    icon: @Composable (Color) -> Unit
+) {
+    val bg = if (enabled) m3SurfaceContainerHigh() else m3SurfaceContainerHigh().copy(alpha = disabledBgAlpha)
+    val border = if (enabled) Color.Transparent else m3SubtleFill(0.14f)
+    val fg = if (enabled) m3OnSurface() else m3OnSurfaceVariant().copy(alpha = disabledFgAlpha)
+    TactileBox(
+        onClick = { if (enabled) onClick() },
+        enabled = enabled,
+        pressedScale = 0.88f,
+        modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(bg, CircleShape)
+            .border(1.dp, border, CircleShape)
+    ) {
+        icon(fg)
     }
 }

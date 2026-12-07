@@ -5,11 +5,6 @@ import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -29,8 +24,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -163,6 +161,7 @@ internal fun AppNavigationHost(
             libraryState.selectedPlaylistId = playlistId
             modalState.pendingOpenPlaylistId = playlistId
             navigateToTab(ViewState.PLAYLIST)
+            modalState.playlistDetailReturnToOrigin = true
         }
     }
     val onSelectLibraryItem = remember(playbackState, libraryState) {
@@ -291,7 +290,11 @@ internal fun AppNavigationHost(
             ),
             playlist = PlaylistActions(
                 onSelectPlaylistTab = { id -> libraryState.selectedPlaylistId = id },
-                onCreatePlaylistClick = { modalState.showCreatePlaylistDialog = true },
+                onCreatePlaylistClick = {
+                    modalState.trackToAddForPlaylist = null
+                    modalState.selectedTracksForPlaylist = emptyList()
+                    modalState.showCreatePlaylistDialog = true
+                },
                 onRenamePlaylistClick = { playlist -> modalState.playlistToRename = playlist },
                 onDeletePlaylistClick = { playlist ->
                     modalState.playlistToDeleteConfirm = playlist
@@ -353,6 +356,17 @@ internal fun AppNavigationHost(
                 onTrackActionTarget = onTrackActionTarget,
                 onConsumedPendingOpenPlaylistId = { modalState.pendingOpenPlaylistId = null },
                 onActiveDetailPlaylistChanged = { modalState.activeDetailPlaylistId = it },
+                onOpenedPlaylistFromOverview = { modalState.playlistDetailReturnToOrigin = false },
+                onExitPlaylistDetailToOrigin = {
+                    modalState.clearLibrarySelection()
+                    modalState.playlistDetailReturnToOrigin = false
+                    if (modalState.activeBrowseOverlay is LibraryBrowseDestination.PlaylistsRoot) {
+                        modalState.activeBrowseOverlay = null
+                    } else {
+                        val previousTab = tabBackStack.pop(viewState) ?: ViewState.HOME
+                        onViewStateChange(previousTab)
+                    }
+                },
                 onToggleTrackSelection = { path ->
                     val current = modalState.selectedLibraryFilePaths
                     modalState.selectedLibraryFilePaths = if (path in current) current - path else current + path
@@ -486,6 +500,7 @@ internal fun AppNavigationHost(
         isNowPlayingVisible = playbackState.isNowPlayingVisible,
         pendingOpenPlaylistId = modalState.pendingOpenPlaylistId,
         playlistTabReselectNonce = modalState.playlistTabReselectNonce,
+        playlistDetailReturnToOrigin = modalState.playlistDetailReturnToOrigin,
         embeddedArtistDetailKey = modalState.embeddedArtistDetailKey,
         embeddedAlbumDetailKey = modalState.embeddedAlbumDetailKey,
         isSearchOpen = modalState.isSearchPageOpen,
@@ -502,30 +517,35 @@ internal fun AppNavigationHost(
         !modalState.isSearchPageOpen &&
         !modalState.showSettingsModal
 
+    var retainedDetachedDest by remember { mutableStateOf<LibraryBrowseDestination?>(null) }
+    if (isDetachedPrimaryOverlayVisible) {
+        retainedDetachedDest = detachedDest
+    }
+    val renderedDetachedDest = resolveRenderedBrowseDestination(
+        isOverlayVisible = isDetachedPrimaryOverlayVisible,
+        liveDestination = detachedDest,
+        retainedDestination = retainedDetachedDest
+    )
+
     if (isDetachedPrimaryOverlayVisible) {
         BackHandler(enabled = true) {
             modalState.clearLibrarySelection()
+            modalState.playlistDetailReturnToOrigin = false
             modalState.activeBrowseOverlay = null
         }
     }
 
     AnimatedVisibility(
         visible = isDetachedPrimaryOverlayVisible,
-        enter = slideInHorizontally(
-            initialOffsetX = { (it * 0.22f).toInt() },
-            animationSpec = tween(durationMillis = OtoMotion.DrilldownEnterMs, easing = OtoMotion.EmphasizedDecelerate)
-        ) + fadeIn(animationSpec = tween(durationMillis = OtoMotion.DrilldownEnterMs, easing = OtoMotion.EmphasizedDecelerate)),
-        exit = slideOutHorizontally(
-            targetOffsetX = { (it * 0.22f).toInt() },
-            animationSpec = tween(durationMillis = OtoMotion.DrilldownExitMs, easing = OtoMotion.EmphasizedAccelerate)
-        ) + fadeOut(animationSpec = tween(durationMillis = OtoMotion.DrilldownExitMs, easing = OtoMotion.EmphasizedAccelerate)),
+        enter = OtoMotion.overlayDrilldownEnter(),
+        exit = OtoMotion.overlayDrilldownExit(),
         modifier = Modifier.fillMaxSize()
     ) {
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val detachedTopPad = statusTop + 58.dp
         val detachedBottomPad = navBottom + if (playbackState.currentTrack != null) 88.dp else 18.dp
-        val pageTitle = when (detachedDest) {
+        val pageTitle = when (renderedDetachedDest) {
             is LibraryBrowseDestination.SongsRoot -> "Songs"
             is LibraryBrowseDestination.FoldersRoot -> "Folders"
             is LibraryBrowseDestination.PlaylistsRoot -> "Playlists"
@@ -540,7 +560,7 @@ internal fun AppNavigationHost(
                     indication = null
                 ) {}
         ) {
-            when (detachedDest) {
+            when (renderedDetachedDest) {
                 is LibraryBrowseDestination.SongsRoot -> LibraryTabSlot(
                     forcedTab = LibraryTabMode.ALL_SONGS,
                     musicRootDirectory = stableMusicRootDir,
@@ -593,9 +613,11 @@ internal fun AppNavigationHost(
                     repeatMode = playbackState.repeatMode,
                     priorityQueueSize = playbackState.priorityQueue.size,
                     isNowPlayingVisible = playbackState.isNowPlayingVisible,
+                    isPlaylistTabActive = isDetachedPrimaryOverlayVisible,
                     scannedItemsMap = stableScannedMap,
                     pendingOpenPlaylistId = modalState.pendingOpenPlaylistId,
                     playlistTabReselectNonce = modalState.playlistTabReselectNonce,
+                    returnToOriginOnBack = modalState.playlistDetailReturnToOrigin,
                     isSelectionMode = modalState.isLibrarySelectionMode,
                     selectedFilePaths = stableSelectedPaths,
                     isSearchOpen = modalState.isSearchPageOpen,
@@ -653,8 +675,7 @@ internal fun AppFullScreenOverlays(
     statsSnapshot: PlaybackStatsSnapshot = PlaybackStatsSnapshot.EMPTY,
     connectedDacName: String = "",
     isDacConnected: Boolean = false,
-    onNavigateToPlaylist: (String) -> Unit,
-    onNavigateToModularPage: (ViewState) -> Unit = {}
+    onNavigateToPlaylist: (String) -> Unit
 ) {
     val activeBrowse = modalState.activeBrowseOverlay
     val isArtistsOverlayVisible = (activeBrowse is LibraryBrowseDestination.ArtistsRoot ||
@@ -669,6 +690,26 @@ internal fun AppFullScreenOverlays(
         !modalState.isSearchPageOpen &&
         !modalState.showSettingsModal
 
+    var retainedArtistsBrowse by remember { mutableStateOf<LibraryBrowseDestination?>(null) }
+    if (isArtistsOverlayVisible) {
+        retainedArtistsBrowse = activeBrowse
+    }
+    val renderedArtistsBrowse = resolveRenderedBrowseDestination(
+        isOverlayVisible = isArtistsOverlayVisible,
+        liveDestination = activeBrowse,
+        retainedDestination = retainedArtistsBrowse
+    )
+
+    var retainedAlbumsBrowse by remember { mutableStateOf<LibraryBrowseDestination?>(null) }
+    if (isAlbumsOverlayVisible) {
+        retainedAlbumsBrowse = activeBrowse
+    }
+    val renderedAlbumsBrowse = resolveRenderedBrowseDestination(
+        isOverlayVisible = isAlbumsOverlayVisible,
+        liveDestination = activeBrowse,
+        retainedDestination = retainedAlbumsBrowse
+    )
+
     val isStatisticsVisible = modalState.showStatisticsModal &&
         !playbackState.isNowPlayingVisible &&
         !modalState.isSearchPageOpen &&
@@ -678,14 +719,8 @@ internal fun AppFullScreenOverlays(
 
     AnimatedVisibility(
         visible = isStatisticsVisible,
-        enter = slideInHorizontally(
-            initialOffsetX = { (it * 0.22f).toInt() },
-            animationSpec = tween(durationMillis = OtoMotion.DrilldownEnterMs, easing = OtoMotion.EmphasizedDecelerate)
-        ) + fadeIn(animationSpec = tween(durationMillis = OtoMotion.DrilldownEnterMs, easing = OtoMotion.EmphasizedDecelerate)),
-        exit = slideOutHorizontally(
-            targetOffsetX = { (it * 0.22f).toInt() },
-            animationSpec = tween(durationMillis = OtoMotion.DrilldownExitMs, easing = OtoMotion.EmphasizedAccelerate)
-        ) + fadeOut(animationSpec = tween(durationMillis = OtoMotion.DrilldownExitMs, easing = OtoMotion.EmphasizedAccelerate)),
+        enter = OtoMotion.overlayDrilldownEnter(),
+        exit = OtoMotion.overlayDrilldownExit(),
         modifier = Modifier.fillMaxSize()
     ) {
         StatisticsView(
@@ -732,20 +767,15 @@ internal fun AppFullScreenOverlays(
 
     AnimatedVisibility(
         visible = isArtistsOverlayVisible,
-        enter = slideInHorizontally(
-            initialOffsetX = { (it * 0.22f).toInt() },
-            animationSpec = tween(durationMillis = OtoMotion.DrilldownEnterMs, easing = OtoMotion.EmphasizedDecelerate)
-        ) + fadeIn(animationSpec = tween(durationMillis = OtoMotion.DrilldownEnterMs, easing = OtoMotion.EmphasizedDecelerate)),
-        exit = slideOutHorizontally(
-            targetOffsetX = { (it * 0.22f).toInt() },
-            animationSpec = tween(durationMillis = OtoMotion.DrilldownExitMs, easing = OtoMotion.EmphasizedAccelerate)
-        ) + fadeOut(animationSpec = tween(durationMillis = OtoMotion.DrilldownExitMs, easing = OtoMotion.EmphasizedAccelerate)),
+        enter = OtoMotion.overlayDrilldownEnter(),
+        exit = OtoMotion.overlayDrilldownExit(),
         modifier = Modifier.fillMaxSize()
     ) {
         ArtistsOverlayScreen(
             catalog = catalogProjection,
-            selectedArtistKey = (activeBrowse as? LibraryBrowseDestination.ArtistDetail)?.artistKey,
+            selectedArtistKey = (renderedArtistsBrowse as? LibraryBrowseDestination.ArtistDetail)?.artistKey,
             currentPlayingPath = playbackState.currentTrack?.file?.absolutePath,
+            isOverlayVisible = isArtistsOverlayVisible,
             playlistSet = libraryState.playlistSet,
             isSelectionMode = modalState.isLibrarySelectionMode,
             selectedFilePaths = modalState.selectedLibraryFilePaths,
@@ -828,20 +858,15 @@ internal fun AppFullScreenOverlays(
 
     AnimatedVisibility(
         visible = isAlbumsOverlayVisible,
-        enter = slideInHorizontally(
-            initialOffsetX = { (it * 0.22f).toInt() },
-            animationSpec = tween(durationMillis = OtoMotion.DrilldownEnterMs, easing = OtoMotion.EmphasizedDecelerate)
-        ) + fadeIn(animationSpec = tween(durationMillis = OtoMotion.DrilldownEnterMs, easing = OtoMotion.EmphasizedDecelerate)),
-        exit = slideOutHorizontally(
-            targetOffsetX = { (it * 0.22f).toInt() },
-            animationSpec = tween(durationMillis = OtoMotion.DrilldownExitMs, easing = OtoMotion.EmphasizedAccelerate)
-        ) + fadeOut(animationSpec = tween(durationMillis = OtoMotion.DrilldownExitMs, easing = OtoMotion.EmphasizedAccelerate)),
+        enter = OtoMotion.overlayDrilldownEnter(),
+        exit = OtoMotion.overlayDrilldownExit(),
         modifier = Modifier.fillMaxSize()
     ) {
         AlbumsOverlayScreen(
             catalog = catalogProjection,
-            selectedAlbumKey = (activeBrowse as? LibraryBrowseDestination.AlbumDetail)?.albumKey,
+            selectedAlbumKey = (renderedAlbumsBrowse as? LibraryBrowseDestination.AlbumDetail)?.albumKey,
             currentPlayingPath = playbackState.currentTrack?.file?.absolutePath,
+            isOverlayVisible = isAlbumsOverlayVisible,
             playlistSet = libraryState.playlistSet,
             isSelectionMode = modalState.isLibrarySelectionMode,
             selectedFilePaths = modalState.selectedLibraryFilePaths,
@@ -966,16 +991,6 @@ internal fun AppFullScreenOverlays(
                 modalState.isSearchPageOpen = false
                 onNavigateToPlaylist(playlist.id)
             },
-            onOpenAlbumsRoot = {
-                modalState.clearLibrarySelection()
-                modalState.isSearchPageOpen = false
-                onNavigateToModularPage(ViewState.ALBUMS)
-            },
-            onOpenArtistsRoot = {
-                modalState.clearLibrarySelection()
-                modalState.isSearchPageOpen = false
-                onNavigateToModularPage(ViewState.ARTISTS)
-            },
             onOpenAlbumPage = { albumKey ->
                 modalState.clearLibrarySelection()
                 modalState.isSearchPageOpen = false
@@ -1024,14 +1039,8 @@ internal fun AppFullScreenOverlays(
 
     AnimatedVisibility(
         visible = modalState.showSettingsModal && !playbackState.isNowPlayingVisible,
-        enter = slideInHorizontally(
-            initialOffsetX = { (it * 0.22f).toInt() },
-            animationSpec = tween(durationMillis = OtoMotion.DrilldownEnterMs, easing = OtoMotion.EmphasizedDecelerate)
-        ) + fadeIn(animationSpec = tween(durationMillis = OtoMotion.DrilldownEnterMs, easing = OtoMotion.EmphasizedDecelerate)),
-        exit = slideOutHorizontally(
-            targetOffsetX = { (it * 0.22f).toInt() },
-            animationSpec = tween(durationMillis = OtoMotion.DrilldownExitMs, easing = OtoMotion.EmphasizedAccelerate)
-        ) + fadeOut(animationSpec = tween(durationMillis = OtoMotion.DrilldownExitMs, easing = OtoMotion.EmphasizedAccelerate)),
+        enter = OtoMotion.overlayDrilldownEnter(),
+        exit = OtoMotion.overlayDrilldownExit(),
         modifier = Modifier.fillMaxSize()
     ) {
         SettingsView(

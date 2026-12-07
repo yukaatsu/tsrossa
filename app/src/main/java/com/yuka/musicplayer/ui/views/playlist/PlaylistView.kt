@@ -4,11 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
@@ -22,6 +17,8 @@ import com.yuka.musicplayer.model.RepeatMode
 import com.yuka.musicplayer.model.ScannedMusicItem
 import com.yuka.musicplayer.model.TrackInfo
 import com.yuka.musicplayer.model.ViewState
+import com.yuka.musicplayer.ui.app.PlaylistBackAction
+import com.yuka.musicplayer.ui.app.resolvePlaylistDetailBackAction
 import com.yuka.musicplayer.ui.common.StableList
 import com.yuka.musicplayer.ui.common.StableMap
 import com.yuka.musicplayer.ui.common.StableRef
@@ -29,7 +26,6 @@ import com.yuka.musicplayer.ui.common.StableSet
 import com.yuka.musicplayer.ui.navigation.LocalActiveMainTabState
 import com.yuka.musicplayer.ui.theme.OtoMotion
 import java.io.File
-import kotlin.math.roundToInt
 
 /**
  * Material 3 Glassmorphic Playlist Screen:
@@ -62,8 +58,11 @@ internal fun PlaylistView(
     scannedItemsMapState: StableMap<String, ScannedMusicItem> = StableMap(emptyMap()),
     pendingOpenPlaylistId: String? = null,
     playlistTabReselectNonce: Int = 0,
+    returnToOriginOnBack: Boolean = false,
     onConsumedPendingOpenPlaylistId: () -> Unit = {},
     onActiveDetailPlaylistChanged: (String?) -> Unit = {},
+    onOpenedFromOverview: () -> Unit = {},
+    onExitDetailToOrigin: () -> Unit = {},
     isSelectionMode: Boolean = false,
     selectedFilePathsState: StableSet<String> = StableSet(emptySet()),
     onToggleTrackSelection: (String) -> Unit = {},
@@ -103,6 +102,7 @@ internal fun PlaylistView(
     LaunchedEffect(playlistTabReselectNonce) {
         if (playlistTabReselectNonce != handledReselectNonce) {
             handledReselectNonce = playlistTabReselectNonce
+            onOpenedFromOverview()
             if (activeDetailPlaylistId != null) {
                 activeDetailPlaylistId = null
                 focusManager.clearFocus()
@@ -145,14 +145,17 @@ internal fun PlaylistView(
         onBack = { onCloseSelection() }
     )
 
-    // Handle Android system back gesture to navigate from Detail -> Cards Overview
+    // Handle Android system back gesture to navigate from Detail -> Origin (e.g. Home) or Cards Overview
     // Only active when Now Playing is NOT displayed over it
     PlaylistTabScopedBackHandler(
         fallbackIsTabActive = isPlaylistTabActive,
         enabled = !isNowPlayingVisible && !isSelectionMode && activeDetailPlaylistId != null,
         onBack = {
-            activeDetailPlaylistId = null
             focusManager.clearFocus()
+            when (resolvePlaylistDetailBackAction(returnToOriginOnBack)) {
+                PlaylistBackAction.RETURN_TO_ORIGIN -> onExitDetailToOrigin()
+                PlaylistBackAction.BACK_TO_OVERVIEW -> activeDetailPlaylistId = null
+            }
         }
     )
 
@@ -165,25 +168,7 @@ internal fun PlaylistView(
                 suppressNextDrilldownAnim = false
                 (EnterTransition.None togetherWith ExitTransition.None).using(null)
             } else {
-                val forward = targetState != null
-                val transform = if (forward) {
-                    (slideInHorizontally(tween(240, easing = OtoMotion.StandardEmphasized)) { (it * 0.14f).roundToInt() } +
-                        fadeIn(tween(200, easing = OtoMotion.StandardEmphasized)))
-                        .togetherWith(
-                            slideOutHorizontally(tween(150, easing = OtoMotion.EmphasizedAccelerate)) { -(it * 0.08f).roundToInt() } +
-                                fadeOut(tween(110, easing = OtoMotion.EmphasizedAccelerate))
-                        )
-                } else {
-                    (slideInHorizontally(tween(240, easing = OtoMotion.StandardEmphasized)) { -(it * 0.08f).roundToInt() } +
-                        fadeIn(tween(200, easing = OtoMotion.StandardEmphasized)))
-                        .togetherWith(
-                            slideOutHorizontally(tween(150, easing = OtoMotion.EmphasizedAccelerate)) { (it * 0.14f).roundToInt() } +
-                                fadeOut(tween(110, easing = OtoMotion.EmphasizedAccelerate))
-                        )
-                }
-                transform.apply {
-                    targetContentZIndex = if (forward) 1f else 0f
-                }.using(null)
+                OtoMotion.drilldownTransition(forward = targetState != null)
             }
         },
         label = "playlistNavigationTransition",
@@ -201,6 +186,7 @@ internal fun PlaylistView(
                 activePlayingPlaylistId = activePlayingPlaylistId,
                 onCreatePlaylistClick = onCreatePlaylistClick,
                 onSelectPlaylist = { id ->
+                    onOpenedFromOverview()
                     activeDetailPlaylistId = id
                     onSelectPlaylistTab(id)
                 },
@@ -219,8 +205,11 @@ internal fun PlaylistView(
                 priorityQueueSize = priorityQueueSize,
                 onBackClick = {
                     onCloseSelection()
-                    activeDetailPlaylistId = null
                     focusManager.clearFocus()
+                    when (resolvePlaylistDetailBackAction(returnToOriginOnBack)) {
+                        PlaylistBackAction.RETURN_TO_ORIGIN -> onExitDetailToOrigin()
+                        PlaylistBackAction.BACK_TO_OVERVIEW -> activeDetailPlaylistId = null
+                    }
                 },
                 onClearPlaylist = onClearPlaylist,
                 onRenamePlaylistClick = onRenamePlaylistClick,

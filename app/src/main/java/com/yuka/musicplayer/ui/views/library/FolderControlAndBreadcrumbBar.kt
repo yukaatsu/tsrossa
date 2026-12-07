@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -123,25 +125,14 @@ internal fun FolderControlAndBreadcrumbBar(
                     onPlayFolderTracks?.invoke(currentFolderPlayableTracks, false)
                 },
                 pressedScale = 0.94f,
-                contentPadding = PaddingValues(horizontal = 12.dp),
+                contentPadding = PaddingValues(0.dp),
                 modifier = Modifier
-                    .height(40.dp)
-                    .clip(FolderControlPillShape)
+                    .semantics { contentDescription = "Play" }
+                    .size(40.dp)
+                    .clip(CircleShape)
                     .background(solidAccentPill)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlyphPlay(color = accent, modifier = Modifier.size(13.dp), filled = true)
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "Play",
-                        color = accent,
-                        fontSize = 12.sp,
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+                GlyphPlay(color = accent, modifier = Modifier.size(15.dp), filled = true)
             }
 
             TactileBox(
@@ -150,25 +141,14 @@ internal fun FolderControlAndBreadcrumbBar(
                     onPlayFolderTracks?.invoke(currentFolderPlayableTracks, true)
                 },
                 pressedScale = 0.94f,
-                contentPadding = PaddingValues(horizontal = 12.dp),
+                contentPadding = PaddingValues(0.dp),
                 modifier = Modifier
-                    .height(40.dp)
-                    .clip(FolderControlPillShape)
+                    .semantics { contentDescription = "Shuffle" }
+                    .size(40.dp)
+                    .clip(CircleShape)
                     .background(solidAccentPill)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlyphShuffle(color = accent, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "Shuffle",
-                        color = accent,
-                        fontSize = 12.sp,
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+                GlyphShuffle(color = accent, modifier = Modifier.size(16.dp))
             }
         }
 

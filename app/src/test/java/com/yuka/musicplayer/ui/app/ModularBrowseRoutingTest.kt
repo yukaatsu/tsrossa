@@ -1,6 +1,7 @@
 package com.yuka.musicplayer.ui.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -66,5 +67,43 @@ class ModularBrowseRoutingTest {
         modalState.embeddedAlbumDetailKey = "album-embedded"
         assertEquals("artist-embedded", modalState.embeddedArtistDetailKey)
         assertEquals("album-embedded", modalState.embeddedAlbumDetailKey)
+    }
+
+    @Test
+    fun exitingOverlayRetainsDetailDestinationToPreventRootBlink() {
+        val homeAlbum = LibraryBrowseDestination.AlbumDetail(
+            albumKey = "album-home",
+            returnTo = null
+        )
+
+        val duringExit = resolveRenderedBrowseDestination(
+            isOverlayVisible = false,
+            liveDestination = null,
+            retainedDestination = homeAlbum
+        )
+        assertEquals(homeAlbum, duringExit)
+
+        val reenteredAtRoot = resolveRenderedBrowseDestination(
+            isOverlayVisible = true,
+            liveDestination = LibraryBrowseDestination.AlbumsRoot,
+            retainedDestination = homeAlbum
+        )
+        assertEquals(LibraryBrowseDestination.AlbumsRoot, reenteredAtRoot)
+    }
+
+    @Test
+    fun playlistDetailBackActionReturnsToOriginWhenOpenedFromHome() {
+        val modalState = AppModalStateHolder(initialShowPermissionDialog = false)
+        assertFalse(modalState.playlistDetailReturnToOrigin)
+        assertEquals(
+            PlaylistBackAction.BACK_TO_OVERVIEW,
+            resolvePlaylistDetailBackAction(modalState.playlistDetailReturnToOrigin)
+        )
+
+        modalState.playlistDetailReturnToOrigin = true
+        assertEquals(
+            PlaylistBackAction.RETURN_TO_ORIGIN,
+            resolvePlaylistDetailBackAction(modalState.playlistDetailReturnToOrigin)
+        )
     }
 }

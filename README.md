@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yukaatsu/tsrossa/releases"><img src="https://img.shields.io/badge/Release-v1.8.2--BETA-orange.svg" alt="Release"></a>
+  <a href="https://github.com/yukaatsu/tsrossa/releases"><img src="https://img.shields.io/badge/Release-v2.0.0-2ea44f.svg" alt="Release"></a>
   <a href="#"><img src="https://img.shields.io/badge/Android-8.0%2B-2ea44f.svg" alt="Android Version"></a>
   <a href="#"><img src="https://img.shields.io/badge/Engine-C%2B%2B17%20%7C%20libusb-0052cc.svg" alt="Engine"></a>
   <a href="#"><img src="https://img.shields.io/badge/Audio-UAC1%20%2F%20UAC2-success.svg" alt="Audio Protocols"></a>

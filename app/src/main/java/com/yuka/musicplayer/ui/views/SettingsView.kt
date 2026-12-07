@@ -2,12 +2,6 @@ package com.yuka.musicplayer.ui.views
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,9 +89,16 @@ fun SettingsView(
 ) {
     val accent = LocalAccentColor.current
     val focusManager = LocalFocusManager.current
-    var currentSubPage by remember(initialSubPage, visible) { mutableStateOf(initialSubPage) }
-    var searchQuery by remember(visible) { mutableStateOf("") }
+    var currentSubPage by remember { mutableStateOf(initialSubPage) }
+    var searchQuery by remember { mutableStateOf("") }
     var searchBarBounds by remember { mutableStateOf<Rect?>(null) }
+
+    LaunchedEffect(visible, initialSubPage) {
+        if (visible) {
+            currentSubPage = initialSubPage
+            searchQuery = ""
+        }
+    }
 
     BackHandler(enabled = visible) {
         focusManager.clearFocus(force = true)
@@ -156,18 +158,7 @@ fun SettingsView(
                     targetState = currentSubPage,
                     contentKey = { it },
                     transitionSpec = {
-                        val forward = targetState != SettingsSubPage.ROOT
-                        (fadeIn(tween(240, easing = OtoMotion.StandardEmphasized)) +
-                            slideInHorizontally(tween(240, easing = OtoMotion.StandardEmphasized)) { w ->
-                                if (forward) w / 5 else -w / 5
-                            })
-                            .togetherWith(
-                                fadeOut(tween(180, easing = OtoMotion.EmphasizedAccelerate)) +
-                                    slideOutHorizontally(tween(180, easing = OtoMotion.EmphasizedAccelerate)) { w ->
-                                        if (forward) -w / 8 else w / 5
-                                    }
-                            )
-                            .using(null)
+                        OtoMotion.drilldownHeaderTransition(forward = targetState != SettingsSubPage.ROOT)
                     },
                     label = "settingsTopBarTitle",
                     modifier = Modifier.weight(1f)

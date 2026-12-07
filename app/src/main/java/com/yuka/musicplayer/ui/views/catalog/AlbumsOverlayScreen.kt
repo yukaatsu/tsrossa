@@ -2,8 +2,15 @@ package com.yuka.musicplayer.ui.views.catalog
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -116,6 +123,7 @@ internal fun AlbumsOverlayScreen(
     onPlayTracks: (List<ScannedMusicItem>, Boolean) -> Unit,
     onTrackLongPressed: (File) -> Unit,
     onClose: () -> Unit,
+    isOverlayVisible: Boolean = true,
     isEmbeddedTab: Boolean = false,
     topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
@@ -135,15 +143,29 @@ internal fun AlbumsOverlayScreen(
     }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val effectiveHeaderTopPad = if (isEmbeddedTab) topContentPadding else statusTop
-    var headerHeightPx by remember { mutableIntStateOf(0) }
-    val headerListTopPad = with(density) {
-        if (headerHeightPx > 0) headerHeightPx.toDp() + 10.dp else effectiveHeaderTopPad + 104.dp
+    var topHeaderHeightPx by remember { mutableIntStateOf(0) }
+    var sortRowHeightPx by remember { mutableIntStateOf(0) }
+    val showSortControls = activeAlbum == null && !(isSelectionMode && !isEmbeddedTab)
+    val sortControlsVisibleState = remember { MutableTransitionState(showSortControls) }
+    LaunchedEffect(showSortControls) {
+        sortControlsVisibleState.targetState = showSortControls
+    }
+    val detailListTopPad = with(density) {
+        if (topHeaderHeightPx > 0) effectiveHeaderTopPad + topHeaderHeightPx.toDp() + 10.dp else effectiveHeaderTopPad + 72.dp
+    }
+    val rootListTopPad = with(density) {
+        if (topHeaderHeightPx > 0) {
+            val sortExtra = if (sortRowHeightPx > 0) sortRowHeightPx.toDp() else 42.dp
+            effectiveHeaderTopPad + topHeaderHeightPx.toDp() + sortExtra + 10.dp
+        } else {
+            effectiveHeaderTopPad + 108.dp
+        }
     }
     val overlayBottomPad = rememberCatalogBottomInsetPadding(hasActiveTrack = currentPlayingPath != null)
     val bottomPad = if (isEmbeddedTab) bottomContentPadding else overlayBottomPad
 
-    LaunchedEffect(selectedAlbumKey, activeAlbum) {
-        if (selectedAlbumKey != null && activeAlbum == null) {
+    LaunchedEffect(isOverlayVisible, selectedAlbumKey, activeAlbum) {
+        if (isOverlayVisible && selectedAlbumKey != null && activeAlbum == null) {
             onBackToRoot()
         }
     }
@@ -157,7 +179,7 @@ internal fun AlbumsOverlayScreen(
         }
     }
 
-    BackHandler(enabled = !isEmbeddedTab || isSelectionMode || selectedAlbumKey != null) {
+    BackHandler(enabled = isOverlayVisible && (!isEmbeddedTab || isSelectionMode || selectedAlbumKey != null)) {
         when {
             isSelectionMode -> onCloseSelection()
             selectedAlbumKey != null -> onBackToRoot()
@@ -186,7 +208,7 @@ internal fun AlbumsOverlayScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(top = headerListTopPad, bottom = bottomPad),
+                            .padding(top = rootListTopPad, bottom = bottomPad),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -214,7 +236,7 @@ internal fun AlbumsOverlayScreen(
                                     contentPadding = PaddingValues(
                                         start = 14.dp,
                                         end = 14.dp,
-                                        top = headerListTopPad,
+                                        top = rootListTopPad,
                                         bottom = bottomPad
                                     ),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -282,7 +304,7 @@ internal fun AlbumsOverlayScreen(
                                     contentPadding = PaddingValues(
                                         start = 14.dp,
                                         end = 14.dp,
-                                        top = headerListTopPad,
+                                        top = rootListTopPad,
                                         bottom = bottomPad
                                     ),
                                     verticalArrangement = Arrangement.spacedBy(OtoRadii.GroupedGap)
@@ -353,7 +375,7 @@ internal fun AlbumsOverlayScreen(
                     playlistSet = playlistSet,
                     isSelectionMode = isSelectionMode,
                     selectedFilePaths = selectedFilePaths,
-                    topPad = headerListTopPad,
+                    topPad = detailListTopPad,
                     bottomPad = bottomPad,
                     onToggleTrackSelection = onToggleTrackSelection,
                     onSelectedFilePathsChange = onSelectedFilePathsChange,
@@ -366,34 +388,50 @@ internal fun AlbumsOverlayScreen(
 
         OtoLiquidGlassTopHeaderOverlay(
             topContentPadding = effectiveHeaderTopPad,
-            onControlsHeightChangedPx = { headerHeightPx = it },
             featherTailDp = 20.dp,
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
-            CatalogOverlayTopHeader(
-                title = activeAlbum?.albumName ?: "Albums",
-                subtitle = if (activeAlbum != null) {
-                    val yr = if (activeAlbum.year > 0) "${activeAlbum.year} • " else ""
-                    "${activeAlbum.artistName} • $yr${activeAlbum.trackCount} ${if (activeAlbum.trackCount == 1) "song" else "songs"}"
-                } else {
-                    "${catalog.albums.size} ${if (catalog.albums.size == 1) "album" else "albums"}"
-                },
-                isSelectionMode = isSelectionMode && !isEmbeddedTab,
-                selectedFilePaths = selectedFilePaths,
-                visibleSelectablePaths = visibleSelectablePaths,
-                onBackClick = {
-                    if (selectedAlbumKey != null) onBackToRoot() else onClose()
-                },
-                onCloseSelection = onCloseSelection,
-                onSelectedFilePathsChange = onSelectedFilePathsChange,
-                onBulkAddToPlaylist = onBulkAddToPlaylist,
-                onBulkDelete = onBulkDelete,
-                showBackButton = !isEmbeddedTab || selectedAlbumKey != null
-            )
-            if (activeAlbum == null && !(isSelectionMode && !isEmbeddedTab)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { if (it.height > 0) topHeaderHeightPx = it.height }
+            ) {
+                CatalogOverlayTopHeader(
+                    title = activeAlbum?.albumName ?: "Albums",
+                    subtitle = if (activeAlbum != null) {
+                        val yr = if (activeAlbum.year > 0) "${activeAlbum.year} • " else ""
+                        "${activeAlbum.artistName} • $yr${activeAlbum.trackCount} ${if (activeAlbum.trackCount == 1) "song" else "songs"}"
+                    } else {
+                        "${catalog.albums.size} ${if (catalog.albums.size == 1) "album" else "albums"}"
+                    },
+                    isSelectionMode = isSelectionMode && !isEmbeddedTab,
+                    selectedFilePaths = selectedFilePaths,
+                    visibleSelectablePaths = visibleSelectablePaths,
+                    onBackClick = {
+                        if (selectedAlbumKey != null) onBackToRoot() else onClose()
+                    },
+                    onCloseSelection = onCloseSelection,
+                    onSelectedFilePathsChange = onSelectedFilePathsChange,
+                    onBulkAddToPlaylist = onBulkAddToPlaylist,
+                    onBulkDelete = onBulkDelete,
+                    showBackButton = !isEmbeddedTab || selectedAlbumKey != null
+                )
+            }
+            AnimatedVisibility(
+                visibleState = sortControlsVisibleState,
+                enter = fadeIn(tween(200, easing = OtoMotion.EmphasizedDecelerate)) +
+                    expandVertically(tween(OtoMotion.DrilldownEnterMs, easing = OtoMotion.StandardEmphasized)),
+                exit = fadeOut(tween(130, easing = OtoMotion.EmphasizedAccelerate)) +
+                    shrinkVertically(tween(OtoMotion.DrilldownExitMs, easing = OtoMotion.StandardEmphasized))
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onSizeChanged {
+                            if (sortControlsVisibleState.currentState && sortControlsVisibleState.targetState && it.height > 0) {
+                                sortRowHeightPx = it.height
+                            }
+                        }
                         .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -551,23 +589,25 @@ private fun AlbumDetailContent(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         OtoTonalButton(
-                            text = "Play",
+                            text = "",
+                            contentDescription = "Play",
                             onClick = { if (playableTracks.isNotEmpty()) onPlayTracks(playableTracks, false) },
                             filled = true,
                             enabled = playableTracks.isNotEmpty(),
                             height = 44.dp,
                             cornerRadius = 22.dp,
-                            leadingIcon = { GlyphPlay(color = onAccent, modifier = Modifier.size(16.dp), filled = true) },
+                            leadingIcon = { GlyphPlay(color = onAccent, modifier = Modifier.size(18.dp), filled = true) },
                             modifier = Modifier.weight(1f)
                         )
                         OtoTonalButton(
-                            text = "Shuffle",
+                            text = "",
+                            contentDescription = "Shuffle",
                             onClick = { if (playableTracks.isNotEmpty()) onPlayTracks(playableTracks, true) },
                             filled = false,
                             enabled = playableTracks.isNotEmpty(),
                             height = 44.dp,
                             cornerRadius = 22.dp,
-                            leadingIcon = { GlyphShuffle(color = accent, modifier = Modifier.size(16.dp)) },
+                            leadingIcon = { GlyphShuffle(color = accent, modifier = Modifier.size(18.dp)) },
                             modifier = Modifier.weight(1f)
                         )
                     }

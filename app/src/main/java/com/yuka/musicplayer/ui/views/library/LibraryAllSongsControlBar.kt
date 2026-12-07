@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -129,23 +131,14 @@ internal fun LibraryAllSongsControlBar(
                     onShufflePlay()
                 },
                 pressedScale = 0.94f,
-                contentPadding = PaddingValues(horizontal = 14.dp),
+                contentPadding = PaddingValues(0.dp),
                 modifier = Modifier
-                    .height(40.dp)
-                    .clip(ControlPillShape)
+                    .semantics { contentDescription = "Shuffle" }
+                    .size(40.dp)
+                    .clip(CircleShape)
                     .background(solidAccentPill)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlyphShuffle(color = accent, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Shuffle",
-                        color = accent,
-                        fontSize = 12.sp,
-                        fontFamily = ModernSansFont,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                GlyphShuffle(color = accent, modifier = Modifier.size(16.dp))
             }
         }
 

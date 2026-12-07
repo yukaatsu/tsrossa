@@ -50,6 +50,78 @@ internal fun applyMultiSelectSweepRange(
     return result
 }
 
+internal data class VisibleTrackBounds(
+    val trackIndex: Int,
+    val offsetPx: Int,
+    val sizePx: Int
+)
+
+/**
+ * Resolves the track index under [pointerY] (in LazyColumn viewport coordinates) by accounting
+ * for [beforeContentPaddingPx] so `LazyListItemInfo.offset` aligns 1:1 with visual row bounds.
+ */
+internal fun resolveMultiSelectTrackIndexAtY(
+    pointerY: Float,
+    beforeContentPaddingPx: Int,
+    visibleTracks: List<VisibleTrackBounds>,
+    allowClampToBounds: Boolean,
+    gapTolerancePx: Float = 0f
+): Int {
+    if (visibleTracks.isEmpty()) return -1
+    val contentY = pointerY - beforeContentPaddingPx.toFloat()
+    val exact = visibleTracks.firstOrNull {
+        contentY >= it.offsetPx.toFloat() && contentY <= (it.offsetPx + it.sizePx).toFloat()
+    }
+    if (exact != null) return exact.trackIndex
+
+    if (!allowClampToBounds) {
+        if (gapTolerancePx > 0f) {
+            val near = visibleTracks
+                .filter {
+                    contentY >= it.offsetPx.toFloat() - gapTolerancePx &&
+                        contentY <= (it.offsetPx + it.sizePx).toFloat() + gapTolerancePx
+                }
+                .minByOrNull { abs(contentY - (it.offsetPx + it.sizePx * 0.5f)) }
+            if (near != null) return near.trackIndex
+        }
+        return -1
+    }
+
+    val first = visibleTracks.first()
+    val last = visibleTracks.last()
+    return when {
+        contentY < first.offsetPx.toFloat() -> first.trackIndex
+        contentY > (last.offsetPx + last.sizePx).toFloat() -> last.trackIndex
+        else -> visibleTracks.minByOrNull {
+            abs(contentY - (it.offsetPx + it.sizePx * 0.5f))
+        }?.trackIndex ?: last.trackIndex
+    }
+}
+
+internal fun computeMultiSelectAutoScrollSpeedPx(
+    pointerY: Float,
+    viewportHeightPx: Float,
+    beforeContentPaddingPx: Int,
+    afterContentPaddingPx: Int,
+    edgeZonePx: Float,
+    maxScrollPerFramePx: Float
+): Float {
+    if (viewportHeightPx <= 0f || edgeZonePx <= 0f || maxScrollPerFramePx <= 0f) return 0f
+    val topEdgeEndPx = (beforeContentPaddingPx.toFloat() + edgeZonePx)
+        .coerceAtMost(viewportHeightPx * 0.35f)
+    val bottomEdgeStartPx = (viewportHeightPx - afterContentPaddingPx.toFloat() - edgeZonePx)
+        .coerceAtLeast(viewportHeightPx * 0.65f)
+    return when {
+        pointerY < topEdgeEndPx -> {
+            -((topEdgeEndPx - pointerY) / edgeZonePx).coerceIn(0f, 1f) * maxScrollPerFramePx
+        }
+        pointerY > bottomEdgeStartPx -> {
+            ((pointerY - bottomEdgeStartPx) / edgeZonePx).coerceIn(0f, 1f) * maxScrollPerFramePx
+        }
+        else -> 0f
+    }
+}
+
 @Composable
 internal fun Modifier.multiSelectDragSweep(
     enabled: Boolean,
@@ -61,12 +133,22 @@ internal fun Modifier.multiSelectDragSweep(
 ): Modifier {
     val currentEnabled by rememberUpdatedState(enabled)
     val currentSelectablePaths by rememberUpdatedState(selectablePaths)
+    val pathToIndexMap = remember(selectablePaths) {
+        HashMap<String, Int>(selectablePaths.size).apply {
+            selectablePaths.forEachIndexed { index, path ->
+                putIfAbsent(path, index)
+            }
+        }
+    }
+    val currentPathToIndexMap by rememberUpdatedState(pathToIndexMap)
     val currentSelectedPaths by rememberUpdatedState(selectedPaths)
     val currentKeyToPath by rememberUpdatedState(itemKeyToPath)
     val currentOnSelectedPathsChange by rememberUpdatedState(onSelectedPathsChange)
     val haptic = LocalHapticFeedback.current
-    val edgeZonePx = with(LocalDensity.current) { 56.dp.toPx() }
-    val maxScrollPerFramePx = with(LocalDensity.current) { 18.dp.toPx() }
+    val density = LocalDensity.current
+    val edgeZonePx = with(density) { 56.dp.toPx() }
+    val maxScrollPerFramePx = with(density) { 18.dp.toPx() }
+    val startGapTolerancePx = with(density) { 4.dp.toPx() }
 
     var isDragging by remember { mutableStateOf(false) }
     var anchorIndex by remember { mutableIntStateOf(-1) }
@@ -76,28 +158,38 @@ internal fun Modifier.multiSelectDragSweep(
     var latestPointerY by remember { mutableFloatStateOf(0f) }
     var autoScrollSpeedPx by remember { mutableFloatStateOf(0f) }
 
-    val resolveTrackIndexAtY: (Float) -> Int = { pointerY ->
+    val resolveTrackIndexAtY: (Float, Boolean) -> Int = { pointerY, allowClampToBounds ->
         val paths = currentSelectablePaths
         if (paths.isEmpty()) {
             -1
         } else {
-            val trackItems = listState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
+            val layoutInfo = listState.layoutInfo
+            val indexMap = currentPathToIndexMap
+            val trackItems = layoutInfo.visibleItemsInfo.mapNotNull { info ->
                 val path = currentKeyToPath(info.key) ?: return@mapNotNull null
-                val idx = paths.indexOf(path)
-                if (idx >= 0) info to idx else null
+                val idx = indexMap[path] ?: return@mapNotNull null
+                VisibleTrackBounds(
+                    trackIndex = idx,
+                    offsetPx = info.offset,
+                    sizePx = info.size
+                )
             }
-            if (trackItems.isEmpty()) {
-                -1
-            } else {
-                val exact = trackItems.firstOrNull { (info, _) ->
-                    pointerY >= info.offset && pointerY <= info.offset + info.size
-                }
-                when {
-                    exact != null -> exact.second
-                    pointerY < trackItems.first().first.offset -> trackItems.first().second
-                    else -> trackItems.last().second
-                }
-            }
+            resolveMultiSelectTrackIndexAtY(
+                pointerY = pointerY,
+                beforeContentPaddingPx = layoutInfo.beforeContentPadding,
+                visibleTracks = trackItems,
+                allowClampToBounds = allowClampToBounds,
+                gapTolerancePx = if (allowClampToBounds) 0f else startGapTolerancePx
+            )
+        }
+    }
+
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            isDragging = false
+            autoScrollSpeedPx = 0f
+            anchorIndex = -1
+            lastAppliedIndex = -1
         }
     }
 
@@ -106,7 +198,7 @@ internal fun Modifier.multiSelectDragSweep(
         while (isActive && isDragging && abs(autoScrollSpeedPx) >= 0.5f) {
             delay(16L)
             listState.scrollBy(autoScrollSpeedPx)
-            val idx = resolveTrackIndexAtY(latestPointerY)
+            val idx = resolveTrackIndexAtY(latestPointerY, true)
             if (idx >= 0 && anchorIndex >= 0 && idx != lastAppliedIndex) {
                 lastAppliedIndex = idx
                 currentOnSelectedPathsChange(
@@ -123,12 +215,12 @@ internal fun Modifier.multiSelectDragSweep(
         }
     }
 
-    return this.pointerInput(enabled) {
+    return this.pointerInput(enabled, listState) {
         if (!enabled) return@pointerInput
         detectDragGesturesAfterLongPress(
             onDragStart = { offset ->
                 if (!currentEnabled) return@detectDragGesturesAfterLongPress
-                val idx = resolveTrackIndexAtY(offset.y)
+                val idx = resolveTrackIndexAtY(offset.y, false)
                 if (idx < 0) return@detectDragGesturesAfterLongPress
                 val paths = currentSelectablePaths
                 val anchorPath = paths.getOrNull(idx) ?: return@detectDragGesturesAfterLongPress
@@ -169,13 +261,17 @@ internal fun Modifier.multiSelectDragSweep(
                 change.consume()
                 val y = change.position.y
                 latestPointerY = y
-                val viewportH = listState.layoutInfo.viewportSize.height.toFloat().coerceAtLeast(1f)
-                autoScrollSpeedPx = when {
-                    y < edgeZonePx -> -((edgeZonePx - y) / edgeZonePx).coerceIn(0f, 1f) * maxScrollPerFramePx
-                    y > viewportH - edgeZonePx -> ((y - (viewportH - edgeZonePx)) / edgeZonePx).coerceIn(0f, 1f) * maxScrollPerFramePx
-                    else -> 0f
-                }
-                val idx = resolveTrackIndexAtY(y)
+                val layoutInfo = listState.layoutInfo
+                val viewportH = layoutInfo.viewportSize.height.toFloat().coerceAtLeast(1f)
+                autoScrollSpeedPx = computeMultiSelectAutoScrollSpeedPx(
+                    pointerY = y,
+                    viewportHeightPx = viewportH,
+                    beforeContentPaddingPx = layoutInfo.beforeContentPadding,
+                    afterContentPaddingPx = layoutInfo.afterContentPadding,
+                    edgeZonePx = edgeZonePx,
+                    maxScrollPerFramePx = maxScrollPerFramePx
+                )
+                val idx = resolveTrackIndexAtY(y, true)
                 if (idx >= 0 && idx != lastAppliedIndex) {
                     lastAppliedIndex = idx
                     currentOnSelectedPathsChange(

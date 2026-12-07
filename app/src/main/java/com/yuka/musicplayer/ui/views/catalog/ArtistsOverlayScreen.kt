@@ -2,19 +2,27 @@ package com.yuka.musicplayer.ui.views.catalog
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +39,10 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -51,8 +63,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.Dp
@@ -78,12 +93,15 @@ import com.yuka.musicplayer.ui.components.glyphs.GlyphArtist
 import com.yuka.musicplayer.ui.components.glyphs.GlyphChevronRight
 import com.yuka.musicplayer.ui.components.glyphs.GlyphClose
 import com.yuka.musicplayer.ui.components.glyphs.GlyphDelete
+import com.yuka.musicplayer.ui.components.glyphs.GlyphGrid
+import com.yuka.musicplayer.ui.components.glyphs.GlyphList
 import com.yuka.musicplayer.ui.components.glyphs.GlyphPlay
 import com.yuka.musicplayer.ui.components.glyphs.GlyphPlaylists
 import com.yuka.musicplayer.ui.components.glyphs.GlyphShuffle
 import com.yuka.musicplayer.ui.components.glyphs.TactileBox
 import com.yuka.musicplayer.ui.components.multiSelectDragSweep
 import com.yuka.musicplayer.ui.components.nav.OtoLiquidGlassTopHeaderOverlay
+import com.yuka.musicplayer.ui.components.rememberGridScrollStateFlow
 import com.yuka.musicplayer.ui.components.rememberListScrollStateFlow
 import com.yuka.musicplayer.ui.components.rememberListThumbnailCoordinator
 import com.yuka.musicplayer.ui.dialogs.CatalogSortModalSheet
@@ -93,6 +111,7 @@ import com.yuka.musicplayer.ui.theme.ModernSansFont
 import com.yuka.musicplayer.ui.theme.OtoBodyFont
 import com.yuka.musicplayer.ui.theme.OtoDisplayFont
 import com.yuka.musicplayer.ui.theme.OtoMotion
+import com.yuka.musicplayer.ui.theme.m3GlassBorder
 import com.yuka.musicplayer.ui.theme.m3OnSurface
 import com.yuka.musicplayer.ui.theme.m3OnSurfaceVariant
 import com.yuka.musicplayer.ui.theme.m3SurfaceBase
@@ -222,38 +241,54 @@ internal fun CatalogOverlayTopHeader(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (showBackButton) {
-                    TactileBox(
-                        onClick = onBackClick,
-                        pressedScale = 0.88f,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(m3SurfaceContainerHigh())
-                    ) {
-                        GlyphArrowBack(color = m3OnSurface(), modifier = Modifier.size(18.dp))
+                AnimatedVisibility(
+                    visible = showBackButton,
+                    enter = fadeIn(tween(180, easing = OtoMotion.EmphasizedDecelerate)) +
+                        expandHorizontally(tween(OtoMotion.DrilldownEnterMs, easing = OtoMotion.StandardEmphasized)),
+                    exit = fadeOut(tween(130, easing = OtoMotion.EmphasizedAccelerate)) +
+                        shrinkHorizontally(tween(OtoMotion.DrilldownExitMs, easing = OtoMotion.StandardEmphasized))
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TactileBox(
+                            onClick = onBackClick,
+                            pressedScale = 0.88f,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(m3SurfaceContainerHigh())
+                        ) {
+                            GlyphArrowBack(color = m3OnSurface(), modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        color = m3OnSurface(),
-                        fontFamily = OtoDisplayFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (!subtitle.isNullOrBlank()) {
+                AnimatedContent(
+                    targetState = title to subtitle,
+                    contentKey = { it.first },
+                    transitionSpec = { OtoMotion.drilldownHeaderTransition(forward = showBackButton) },
+                    label = "catalogTopHeaderTitle",
+                    modifier = Modifier.weight(1f)
+                ) { (displayTitle, displaySubtitle) ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = subtitle,
-                            color = m3OnSurfaceVariant(),
-                            fontFamily = ModernSansFont,
-                            fontSize = 12.sp,
+                            text = displayTitle,
+                            color = m3OnSurface(),
+                            fontFamily = OtoDisplayFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (!displaySubtitle.isNullOrBlank()) {
+                            Text(
+                                text = displaySubtitle,
+                                color = m3OnSurfaceVariant(),
+                                fontFamily = ModernSansFont,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -287,6 +322,7 @@ internal fun ArtistsOverlayScreen(
     onPlayTracks: (List<ScannedMusicItem>, Boolean) -> Unit,
     onTrackLongPressed: (File) -> Unit,
     onClose: () -> Unit,
+    isOverlayVisible: Boolean = true,
     isEmbeddedTab: Boolean = false,
     topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
@@ -295,7 +331,9 @@ internal fun ArtistsOverlayScreen(
 ) {
     val accent = LocalAccentColor.current
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
     val activeArtist = selectedArtistKey?.let { catalog.artistByKey[it] }
+    var isGridMode by rememberSaveable { mutableStateOf(false) }
     var sortField by rememberSaveable { mutableStateOf(ArtistSortField.NAME) }
     var sortOrder by rememberSaveable { mutableStateOf(SortOrder.ASCENDING) }
     var showSortSheet by remember { mutableStateOf(false) }
@@ -304,15 +342,29 @@ internal fun ArtistsOverlayScreen(
     }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val effectiveHeaderTopPad = if (isEmbeddedTab) topContentPadding else statusTop
-    var headerHeightPx by remember { mutableIntStateOf(0) }
-    val headerListTopPad = with(density) {
-        if (headerHeightPx > 0) headerHeightPx.toDp() + 10.dp else effectiveHeaderTopPad + 104.dp
+    var topHeaderHeightPx by remember { mutableIntStateOf(0) }
+    var sortRowHeightPx by remember { mutableIntStateOf(0) }
+    val showSortControls = activeArtist == null && !(isSelectionMode && !isEmbeddedTab)
+    val sortControlsVisibleState = remember { MutableTransitionState(showSortControls) }
+    LaunchedEffect(showSortControls) {
+        sortControlsVisibleState.targetState = showSortControls
+    }
+    val detailListTopPad = with(density) {
+        if (topHeaderHeightPx > 0) effectiveHeaderTopPad + topHeaderHeightPx.toDp() + 10.dp else effectiveHeaderTopPad + 72.dp
+    }
+    val rootListTopPad = with(density) {
+        if (topHeaderHeightPx > 0) {
+            val sortExtra = if (sortRowHeightPx > 0) sortRowHeightPx.toDp() else 42.dp
+            effectiveHeaderTopPad + topHeaderHeightPx.toDp() + sortExtra + 10.dp
+        } else {
+            effectiveHeaderTopPad + 108.dp
+        }
     }
     val overlayBottomPad = rememberCatalogBottomInsetPadding(hasActiveTrack = currentPlayingPath != null)
     val bottomPad = if (isEmbeddedTab) bottomContentPadding else overlayBottomPad
 
-    LaunchedEffect(selectedArtistKey, activeArtist) {
-        if (selectedArtistKey != null && activeArtist == null) {
+    LaunchedEffect(isOverlayVisible, selectedArtistKey, activeArtist) {
+        if (isOverlayVisible && selectedArtistKey != null && activeArtist == null) {
             onBackToRoot()
         }
     }
@@ -330,7 +382,7 @@ internal fun ArtistsOverlayScreen(
         }
     }
 
-    BackHandler(enabled = !isEmbeddedTab || isSelectionMode || selectedArtistKey != null) {
+    BackHandler(enabled = isOverlayVisible && (!isEmbeddedTab || isSelectionMode || selectedArtistKey != null)) {
         when {
             isSelectionMode -> onCloseSelection()
             selectedArtistKey != null -> onBackToRoot()
@@ -355,16 +407,11 @@ internal fun ArtistsOverlayScreen(
             modifier = Modifier.fillMaxSize()
         ) { artistTarget ->
             if (artistTarget == null) {
-                val listState = rememberLazyListState()
-                val coroutineScope = rememberCoroutineScope()
-                val scrollFlow = rememberListScrollStateFlow(listState)
-                val thumbCoordinator = rememberListThumbnailCoordinator(listState)
-
                 if (sortedArtists.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(top = headerListTopPad, bottom = bottomPad),
+                            .padding(top = rootListTopPad, bottom = bottomPad),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -375,86 +422,174 @@ internal fun ArtistsOverlayScreen(
                         )
                     }
                 } else {
-                    CompositionLocalProvider(
-                        LocalListScrollStateFlow provides scrollFlow,
-                        LocalListThumbnailCoordinator provides thumbCoordinator
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            LazyColumn(
-                                state = listState,
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(
-                                    start = 14.dp,
-                                    end = 22.dp,
-                                    top = headerListTopPad,
-                                    bottom = bottomPad
-                                )
-                            ) {
-                                itemsIndexed(
-                                    items = sortedArtists,
-                                    key = { _, entry -> entry.artistKey },
-                                    contentType = { _, _ -> "artist_catalog_row" }
-                                ) { index, artist ->
-                                    OtoGroupedCard(
-                                        position = resolveGroupedPosition(index, sortedArtists.size),
-                                        modifier = Modifier.padding(bottom = 2.dp)
-                                    ) {
-                                        Row(
+                    AnimatedContent(
+                        targetState = isGridMode,
+                        transitionSpec = { OtoMotion.microFadeScaleTransition(0.96f) },
+                        label = "artistsGridListMode",
+                        modifier = Modifier.fillMaxSize()
+                    ) { gridMode ->
+                        if (gridMode) {
+                            val gridState = rememberLazyGridState()
+                            val scrollFlow = rememberGridScrollStateFlow(gridState)
+                            CompositionLocalProvider(LocalListScrollStateFlow provides scrollFlow) {
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(2),
+                                    state = gridState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(
+                                        start = 14.dp,
+                                        end = 14.dp,
+                                        top = rootListTopPad,
+                                        bottom = bottomPad
+                                    ),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    items(
+                                        items = sortedArtists,
+                                        key = { it.artistKey },
+                                        contentType = { "artist_catalog_grid_card" }
+                                    ) { artist ->
+                                        BoxWithConstraints(
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .clip(RoundedCornerShape(18.dp))
+                                                .background(m3SurfaceContainerLow())
+                                                .border(1.dp, m3GlassBorder(), RoundedCornerShape(18.dp))
                                                 .clickable { onOpenArtist(artist.artistKey) }
-                                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                                .padding(10.dp)
                                         ) {
-                                            TrackAlbumThumbnail(
-                                                filePath = artist.coverTrackPath,
-                                                isCurrentTrack = false,
-                                                knownLastModified = artist.coverTrackLastModified,
-                                                modifier = Modifier.size(48.dp),
-                                                cornerRadius = 24.dp,
-                                                containerColor = accent.copy(alpha = 0.14f)
+                                            val artSize = maxWidth
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalAlignment = Alignment.CenterHorizontally
                                             ) {
-                                                GlyphArtist(color = accent, modifier = Modifier.size(20.dp), filled = true)
-                                            }
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
+                                                TrackAlbumThumbnail(
+                                                    filePath = artist.coverTrackPath,
+                                                    isCurrentTrack = false,
+                                                    knownLastModified = artist.coverTrackLastModified,
+                                                    modifier = Modifier.size(artSize),
+                                                    cornerRadius = artSize / 2f,
+                                                    containerColor = accent.copy(alpha = 0.14f),
+                                                    highResCard = true
+                                                ) {
+                                                    GlyphArtist(color = accent, modifier = Modifier.size(34.dp), filled = true)
+                                                }
+                                                Spacer(modifier = Modifier.height(8.dp))
                                                 Text(
                                                     text = artist.displayName,
                                                     color = m3OnSurface(),
                                                     fontFamily = ModernSansFont,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 15.sp,
+                                                    fontSize = 13.5.sp,
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = TextAlign.Center
                                                 )
                                                 Spacer(modifier = Modifier.height(2.dp))
+                                                val albumsLabel = if (artist.albumCount == 1) "album" else "albums"
+                                                val songsLabel = if (artist.trackCount == 1) "song" else "songs"
                                                 Text(
-                                                    text = "${artist.albumCount} ${if (artist.albumCount == 1) "album" else "albums"} • ${artist.trackCount} ${if (artist.trackCount == 1) "song" else "songs"}",
+                                                    text = "${artist.albumCount} $albumsLabel • ${artist.trackCount} $songsLabel",
                                                     color = m3OnSurfaceVariant(),
                                                     fontFamily = ModernSansFont,
-                                                    fontSize = 12.sp,
+                                                    fontSize = 11.5.sp,
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = TextAlign.Center
                                                 )
                                             }
-                                            GlyphChevronRight(color = m3OnSurfaceVariant(), modifier = Modifier.size(16.dp))
                                         }
                                     }
                                 }
                             }
-                            LibraryFastScroller(
-                                lazyListState = listState,
-                                itemCount = sortedArtists.size,
-                                letterProvider = { idx ->
-                                    sortedArtists.getOrNull(idx)?.displayName?.trimStart()?.firstOrNull { it.isLetter() }?.uppercaseChar()?.toString() ?: "#"
-                                },
-                                onScrollToIndex = { targetIdx ->
-                                    coroutineScope.launch { listState.scrollToItem(targetIdx) }
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .padding(top = headerListTopPad, bottom = bottomPad)
-                            )
+                        } else {
+                            val listState = rememberLazyListState()
+                            val coroutineScope = rememberCoroutineScope()
+                            val scrollFlow = rememberListScrollStateFlow(listState)
+                            val thumbCoordinator = rememberListThumbnailCoordinator(listState)
+                            CompositionLocalProvider(
+                                LocalListScrollStateFlow provides scrollFlow,
+                                LocalListThumbnailCoordinator provides thumbCoordinator
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    LazyColumn(
+                                        state = listState,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentPadding = PaddingValues(
+                                            start = 14.dp,
+                                            end = 22.dp,
+                                            top = rootListTopPad,
+                                            bottom = bottomPad
+                                        )
+                                    ) {
+                                        itemsIndexed(
+                                            items = sortedArtists,
+                                            key = { _, entry -> entry.artistKey },
+                                            contentType = { _, _ -> "artist_catalog_row" }
+                                        ) { index, artist ->
+                                            OtoGroupedCard(
+                                                position = resolveGroupedPosition(index, sortedArtists.size),
+                                                modifier = Modifier.padding(bottom = 2.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable { onOpenArtist(artist.artistKey) }
+                                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    TrackAlbumThumbnail(
+                                                        filePath = artist.coverTrackPath,
+                                                        isCurrentTrack = false,
+                                                        knownLastModified = artist.coverTrackLastModified,
+                                                        modifier = Modifier.size(48.dp),
+                                                        cornerRadius = 24.dp,
+                                                        containerColor = accent.copy(alpha = 0.14f)
+                                                    ) {
+                                                        GlyphArtist(color = accent, modifier = Modifier.size(20.dp), filled = true)
+                                                    }
+                                                    Spacer(modifier = Modifier.width(12.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = artist.displayName,
+                                                            color = m3OnSurface(),
+                                                            fontFamily = ModernSansFont,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontSize = 15.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Spacer(modifier = Modifier.height(2.dp))
+                                                        Text(
+                                                            text = "${artist.albumCount} ${if (artist.albumCount == 1) "album" else "albums"} • ${artist.trackCount} ${if (artist.trackCount == 1) "song" else "songs"}",
+                                                            color = m3OnSurfaceVariant(),
+                                                            fontFamily = ModernSansFont,
+                                                            fontSize = 12.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    GlyphChevronRight(color = m3OnSurfaceVariant(), modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                    LibraryFastScroller(
+                                        lazyListState = listState,
+                                        itemCount = sortedArtists.size,
+                                        letterProvider = { idx ->
+                                            sortedArtists.getOrNull(idx)?.displayName?.trimStart()?.firstOrNull { it.isLetter() }?.uppercaseChar()?.toString() ?: "#"
+                                        },
+                                        onScrollToIndex = { targetIdx ->
+                                            coroutineScope.launch { listState.scrollToItem(targetIdx) }
+                                        },
+                                        modifier = Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .padding(top = rootListTopPad, bottom = bottomPad)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -467,7 +602,7 @@ internal fun ArtistsOverlayScreen(
                     playlistSet = playlistSet,
                     isSelectionMode = isSelectionMode,
                     selectedFilePaths = selectedFilePaths,
-                    topPad = headerListTopPad,
+                    topPad = detailListTopPad,
                     bottomPad = bottomPad,
                     onToggleTrackSelection = onToggleTrackSelection,
                     onSelectedFilePathsChange = onSelectedFilePathsChange,
@@ -481,34 +616,51 @@ internal fun ArtistsOverlayScreen(
 
         OtoLiquidGlassTopHeaderOverlay(
             topContentPadding = effectiveHeaderTopPad,
-            onControlsHeightChangedPx = { headerHeightPx = it },
             featherTailDp = 20.dp,
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
-            CatalogOverlayTopHeader(
-                title = activeArtist?.displayName ?: "Artists",
-                subtitle = if (activeArtist != null) {
-                    "${activeArtist.albumCount} ${if (activeArtist.albumCount == 1) "album" else "albums"} • ${activeArtist.trackCount} ${if (activeArtist.trackCount == 1) "song" else "songs"}"
-                } else {
-                    "${catalog.artists.size} ${if (catalog.artists.size == 1) "artist" else "artists"}"
-                },
-                isSelectionMode = isSelectionMode && !isEmbeddedTab,
-                selectedFilePaths = selectedFilePaths,
-                visibleSelectablePaths = visibleSelectablePaths,
-                onBackClick = {
-                    if (selectedArtistKey != null) onBackToRoot() else onClose()
-                },
-                onCloseSelection = onCloseSelection,
-                onSelectedFilePathsChange = onSelectedFilePathsChange,
-                onBulkAddToPlaylist = onBulkAddToPlaylist,
-                onBulkDelete = onBulkDelete,
-                showBackButton = !isEmbeddedTab || selectedArtistKey != null
-            )
-            if (activeArtist == null && !(isSelectionMode && !isEmbeddedTab)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { if (it.height > 0) topHeaderHeightPx = it.height }
+            ) {
+                CatalogOverlayTopHeader(
+                    title = activeArtist?.displayName ?: "Artists",
+                    subtitle = if (activeArtist != null) {
+                        "${activeArtist.albumCount} ${if (activeArtist.albumCount == 1) "album" else "albums"} • ${activeArtist.trackCount} ${if (activeArtist.trackCount == 1) "song" else "songs"}"
+                    } else {
+                        "${catalog.artists.size} ${if (catalog.artists.size == 1) "artist" else "artists"}"
+                    },
+                    isSelectionMode = isSelectionMode && !isEmbeddedTab,
+                    selectedFilePaths = selectedFilePaths,
+                    visibleSelectablePaths = visibleSelectablePaths,
+                    onBackClick = {
+                        if (selectedArtistKey != null) onBackToRoot() else onClose()
+                    },
+                    onCloseSelection = onCloseSelection,
+                    onSelectedFilePathsChange = onSelectedFilePathsChange,
+                    onBulkAddToPlaylist = onBulkAddToPlaylist,
+                    onBulkDelete = onBulkDelete,
+                    showBackButton = !isEmbeddedTab || selectedArtistKey != null
+                )
+            }
+            AnimatedVisibility(
+                visibleState = sortControlsVisibleState,
+                enter = fadeIn(tween(200, easing = OtoMotion.EmphasizedDecelerate)) +
+                    expandVertically(tween(OtoMotion.DrilldownEnterMs, easing = OtoMotion.StandardEmphasized)),
+                exit = fadeOut(tween(130, easing = OtoMotion.EmphasizedAccelerate)) +
+                    shrinkVertically(tween(OtoMotion.DrilldownExitMs, easing = OtoMotion.StandardEmphasized))
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onSizeChanged {
+                            if (sortControlsVisibleState.currentState && sortControlsVisibleState.targetState && it.height > 0) {
+                                sortRowHeightPx = it.height
+                            }
+                        }
                         .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CatalogSortPill(
@@ -517,6 +669,23 @@ internal fun ArtistsOverlayScreen(
                         accent = accent,
                         onClick = { showSortSheet = true }
                     )
+                    TactileBox(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            isGridMode = !isGridMode
+                        },
+                        pressedScale = 0.90f,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(m3SurfaceContainerHigh().copy(alpha = 0.96f))
+                    ) {
+                        if (isGridMode) {
+                            GlyphList(color = accent, modifier = Modifier.size(16.dp))
+                        } else {
+                            GlyphGrid(color = m3OnSurfaceVariant(), modifier = Modifier.size(16.dp))
+                        }
+                    }
                 }
             }
         }
@@ -645,23 +814,25 @@ private fun ArtistDetailContent(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         OtoTonalButton(
-                            text = "Play",
+                            text = "",
+                            contentDescription = "Play",
                             onClick = { if (playableTracks.isNotEmpty()) onPlayTracks(playableTracks, false) },
                             filled = true,
                             enabled = playableTracks.isNotEmpty(),
                             height = 44.dp,
                             cornerRadius = 22.dp,
-                            leadingIcon = { GlyphPlay(color = onAccent, modifier = Modifier.size(16.dp), filled = true) },
+                            leadingIcon = { GlyphPlay(color = onAccent, modifier = Modifier.size(18.dp), filled = true) },
                             modifier = Modifier.weight(1f)
                         )
                         OtoTonalButton(
-                            text = "Shuffle",
+                            text = "",
+                            contentDescription = "Shuffle",
                             onClick = { if (playableTracks.isNotEmpty()) onPlayTracks(playableTracks, true) },
                             filled = false,
                             enabled = playableTracks.isNotEmpty(),
                             height = 44.dp,
                             cornerRadius = 22.dp,
-                            leadingIcon = { GlyphShuffle(color = accent, modifier = Modifier.size(16.dp)) },
+                            leadingIcon = { GlyphShuffle(color = accent, modifier = Modifier.size(18.dp)) },
                             modifier = Modifier.weight(1f)
                         )
                     }

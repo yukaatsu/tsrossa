@@ -158,23 +158,25 @@ internal fun GlobalSearchDrilldownContent(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OtoTonalButton(
-                        text = "Play",
+                        text = "",
+                        contentDescription = "Play",
                         onClick = { if (playableTracks.isNotEmpty()) onPlayTracks(playableTracks, false) },
                         filled = true,
                         enabled = playableTracks.isNotEmpty(),
                         height = 44.dp,
                         cornerRadius = 22.dp,
-                        leadingIcon = { GlyphPlay(color = onAccent, modifier = Modifier.size(16.dp), filled = true) },
+                        leadingIcon = { GlyphPlay(color = onAccent, modifier = Modifier.size(18.dp), filled = true) },
                         modifier = Modifier.weight(1f)
                     )
                     OtoTonalButton(
-                        text = "Shuffle",
+                        text = "",
+                        contentDescription = "Shuffle",
                         onClick = { if (playableTracks.isNotEmpty()) onPlayTracks(playableTracks, true) },
                         filled = false,
                         enabled = playableTracks.isNotEmpty(),
                         height = 44.dp,
                         cornerRadius = 22.dp,
-                        leadingIcon = { GlyphShuffle(color = accent, modifier = Modifier.size(16.dp)) },
+                        leadingIcon = { GlyphShuffle(color = accent, modifier = Modifier.size(18.dp)) },
                         modifier = Modifier.weight(1f)
                     )
                 }

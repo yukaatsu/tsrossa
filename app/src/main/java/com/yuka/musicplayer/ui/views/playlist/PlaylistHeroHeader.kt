@@ -426,7 +426,8 @@ internal fun PlaylistHeroHeader(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             OtoTonalButton(
-                text = "Play",
+                text = "",
+                contentDescription = "Play",
                 onClick = {
                     if (trackCount > 0) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -437,12 +438,13 @@ internal fun PlaylistHeroHeader(
                 enabled = trackCount > 0,
                 height = 48.dp,
                 cornerRadius = 24.dp,
-                leadingIcon = { GlyphPlay(color = onAccent, modifier = Modifier.size(17.dp), filled = true) },
+                leadingIcon = { GlyphPlay(color = onAccent, modifier = Modifier.size(19.dp), filled = true) },
                 modifier = Modifier.weight(1f)
             )
 
             OtoTonalButton(
-                text = "Shuffle",
+                text = "",
+                contentDescription = "Shuffle",
                 onClick = {
                     if (trackCount > 0) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -453,7 +455,7 @@ internal fun PlaylistHeroHeader(
                 enabled = trackCount > 0,
                 height = 48.dp,
                 cornerRadius = 24.dp,
-                leadingIcon = { GlyphShuffle(color = accent, modifier = Modifier.size(17.dp)) },
+                leadingIcon = { GlyphShuffle(color = accent, modifier = Modifier.size(19.dp)) },
                 modifier = Modifier.weight(1f)
             )
         }

@@ -43,6 +43,24 @@ internal fun resolveBrowseBackDestination(
     null -> null
 }
 
+/**
+ * Retains the last active overlay destination while AnimatedVisibility runs its exit
+ * transition so closing direct AlbumDetail/ArtistDetail overlays never flashes the full root grid.
+ */
+internal fun resolveRenderedBrowseDestination(
+    isOverlayVisible: Boolean,
+    liveDestination: LibraryBrowseDestination?,
+    retainedDestination: LibraryBrowseDestination?
+): LibraryBrowseDestination? = if (isOverlayVisible) liveDestination else retainedDestination
+
+internal enum class PlaylistBackAction {
+    RETURN_TO_ORIGIN,
+    BACK_TO_OVERVIEW
+}
+
+internal fun resolvePlaylistDetailBackAction(returnToOrigin: Boolean): PlaylistBackAction =
+    if (returnToOrigin) PlaylistBackAction.RETURN_TO_ORIGIN else PlaylistBackAction.BACK_TO_OVERVIEW
+
 @Stable
 data class PendingPlaylistTrackRemoval(
     val playlistId: String,
@@ -60,6 +78,7 @@ class AppModalStateHolder(initialShowPermissionDialog: Boolean) {
     var embeddedAlbumDetailKey by mutableStateOf<String?>(null)
     var pendingOpenPlaylistId by mutableStateOf<String?>(null)
     var activeDetailPlaylistId by mutableStateOf<String?>(null)
+    var playlistDetailReturnToOrigin by mutableStateOf(false)
     var playlistTabReselectNonce by mutableIntStateOf(0)
     var isLibrarySelectionMode by mutableStateOf(false)
     var selectedLibraryFilePaths by mutableStateOf(setOf<String>())

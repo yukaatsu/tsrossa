@@ -114,22 +114,46 @@ object OtoMotion {
     val PlayerSheetSpring = spring<Float>(dampingRatio = 0.92f, stiffness = 360f)
 
     fun drilldownTransition(forward: Boolean): ContentTransform {
-        val slideEase = CubicBezierEasing(0.20f, 0.90f, 0.28f, 1.0f)
-        val enterMs = 280
-        val exitMs = 230
         val enterSlide = slideInHorizontally(
-            animationSpec = tween(durationMillis = enterMs, easing = slideEase)
-        ) { width -> if (forward) (width * 0.24f).toInt() else -(width * 0.12f).toInt() }
+            animationSpec = tween(durationMillis = DrilldownEnterMs, easing = StandardEmphasized)
+        ) { width -> if (forward) (width * 0.14f).toInt() else -(width * 0.08f).toInt() }
         val exitSlide = slideOutHorizontally(
-            animationSpec = tween(durationMillis = exitMs, easing = slideEase)
-        ) { width -> if (forward) -(width * 0.12f).toInt() else (width * 0.24f).toInt() }
+            animationSpec = tween(durationMillis = DrilldownExitMs, easing = StandardEmphasized)
+        ) { width -> if (forward) -(width * 0.08f).toInt() else (width * 0.14f).toInt() }
         return ContentTransform(
-            targetContentEnter = enterSlide + fadeIn(tween(durationMillis = enterMs, easing = slideEase)),
-            initialContentExit = exitSlide + fadeOut(tween(durationMillis = exitMs, easing = EmphasizedAccelerate)),
+            targetContentEnter = enterSlide + fadeIn(tween(durationMillis = 220, easing = EmphasizedDecelerate)),
+            initialContentExit = exitSlide + fadeOut(tween(durationMillis = 140, easing = EmphasizedAccelerate)),
             targetContentZIndex = if (forward) 1f else 0f,
             sizeTransform = null
         )
     }
+
+    fun drilldownHeaderTransition(forward: Boolean): ContentTransform {
+        val enterSlide = slideInHorizontally(
+            animationSpec = tween(durationMillis = DrilldownEnterMs, easing = StandardEmphasized)
+        ) { width -> if (forward) (width * 0.10f).toInt() else -(width * 0.06f).toInt() }
+        val exitSlide = slideOutHorizontally(
+            animationSpec = tween(durationMillis = DrilldownExitMs, easing = StandardEmphasized)
+        ) { width -> if (forward) -(width * 0.06f).toInt() else (width * 0.10f).toInt() }
+        return ContentTransform(
+            targetContentEnter = enterSlide + fadeIn(tween(durationMillis = 200, easing = EmphasizedDecelerate)),
+            initialContentExit = exitSlide + fadeOut(tween(durationMillis = 130, easing = EmphasizedAccelerate)),
+            targetContentZIndex = if (forward) 1f else 0f,
+            sizeTransform = null
+        )
+    }
+
+    fun overlayDrilldownEnter(): EnterTransition =
+        slideInHorizontally(
+            initialOffsetX = { (it * 0.14f).toInt() },
+            animationSpec = tween(durationMillis = DrilldownEnterMs, easing = StandardEmphasized)
+        ) + fadeIn(animationSpec = tween(durationMillis = 220, easing = EmphasizedDecelerate))
+
+    fun overlayDrilldownExit(): ExitTransition =
+        slideOutHorizontally(
+            targetOffsetX = { (it * 0.14f).toInt() },
+            animationSpec = tween(durationMillis = DrilldownExitMs, easing = StandardEmphasized)
+        ) + fadeOut(animationSpec = tween(durationMillis = 140, easing = EmphasizedAccelerate))
 
     fun microFadeScaleTransition(initialScale: Float = 0.96f): ContentTransform {
         return ContentTransform(

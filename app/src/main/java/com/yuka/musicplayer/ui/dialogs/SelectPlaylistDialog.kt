@@ -65,10 +65,7 @@ fun SelectPlaylistDialog(
             OtoGroupedCard(
                 position = GroupedCardPosition.SINGLE,
                 containerColor = accent.copy(alpha = 0.14f),
-                onClick = {
-                    onDismissRequest()
-                    onCreateNewPlaylist()
-                }
+                onClick = onCreateNewPlaylist
             ) {
                 Row(
                     modifier = Modifier

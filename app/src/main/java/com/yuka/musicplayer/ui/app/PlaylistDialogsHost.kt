@@ -31,6 +31,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+internal fun resolvePendingPlaylistTrackPaths(
+    selectedTracks: List<File>,
+    singleTrack: File?
+): List<String> {
+    val files = when {
+        selectedTracks.isNotEmpty() -> selectedTracks
+        singleTrack != null -> listOf(singleTrack)
+        else -> emptyList()
+    }
+    return files.map { it.absolutePath }.distinct()
+}
+
 @Composable
 internal fun PlaylistDialogsHost(
     context: Context,
@@ -59,18 +71,46 @@ internal fun PlaylistDialogsHost(
     onSelectedTracksForPlaylistChange: (List<File>) -> Unit
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val clearPendingPlaylistTargets = {
+        onTrackToAddForPlaylistChange(null)
+        onSelectedTracksForPlaylistChange(emptyList())
+    }
 
     CreatePlaylistDialog(
         visible = showCreatePlaylistDialog,
-        onDismissRequest = onDismissCreatePlaylistDialog,
-        onConfirmCreate = { name ->
+        onDismissRequest = {
             onDismissCreatePlaylistDialog()
+            clearPendingPlaylistTargets()
+        },
+        onConfirmCreate = { name ->
+            val pendingPaths = resolvePendingPlaylistTrackPaths(
+                selectedTracks = selectedTracksForPlaylist,
+                singleTrack = trackToAddForPlaylist
+            )
+            onDismissCreatePlaylistDialog()
+            clearPendingPlaylistTargets()
             coroutineScope.launch(Dispatchers.IO) {
-                val (created, updated) = PlaylistRepository.create(context, name)
+                val (created, createdList) = PlaylistRepository.create(context, name)
+                val addResult = if (pendingPaths.isNotEmpty()) {
+                    PlaylistRepository.addTracks(context, created.id, pendingPaths)
+                } else {
+                    null
+                }
+                val finalPlaylists = addResult?.second ?: createdList
+                val addedCount = addResult?.first ?: 0
                 withContext(Dispatchers.Main) {
-                    libraryState.allPlaylists = updated
+                    libraryState.allPlaylists = finalPlaylists
                     libraryState.selectedPlaylistId = created.id
-                    Toast.makeText(context, "Playlist '${created.name}' created", Toast.LENGTH_SHORT).show()
+                    if (pendingPaths.isNotEmpty()) {
+                        onClearMultiSelection()
+                    }
+                    val message = if (addedCount > 0) {
+                        val unit = if (addedCount == 1) "track" else "tracks"
+                        "Playlist '${created.name}' created ($addedCount $unit added)"
+                    } else {
+                        "Playlist '${created.name}' created"
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -102,30 +142,31 @@ internal fun PlaylistDialogsHost(
         targetTrack = trackToAddForPlaylist,
         targetTracks = selectedTracksForPlaylist,
         playlists = libraryState.allPlaylists,
-        onDismissRequest = onDismissSelectPlaylistDialog,
+        onDismissRequest = {
+            onDismissSelectPlaylistDialog()
+            clearPendingPlaylistTargets()
+        },
         onSelectPlaylist = { playlist ->
             onDismissSelectPlaylistDialog()
             val singleTrack = if (selectedTracksForPlaylist.isEmpty()) trackToAddForPlaylist else null
             if (singleTrack != null && playlist.trackPaths.contains(singleTrack.absolutePath)) {
                 modalActionHandler.onRemoveFromPlaylist(playlist.id, singleTrack.absolutePath)
             } else {
-                val filesToAdd = when {
-                    selectedTracksForPlaylist.isNotEmpty() -> selectedTracksForPlaylist
-                    trackToAddForPlaylist != null -> listOf(trackToAddForPlaylist)
-                    else -> emptyList()
-                }
+                val pathsToAdd = resolvePendingPlaylistTrackPaths(
+                    selectedTracks = selectedTracksForPlaylist,
+                    singleTrack = trackToAddForPlaylist
+                )
 
-                if (filesToAdd.isNotEmpty()) {
+                if (pathsToAdd.isNotEmpty()) {
                     modalActionHandler.onAddTracksToPlaylist(
                         playlistId = playlist.id,
                         playlistName = playlist.name,
-                        pathsToAdd = filesToAdd.map { it.absolutePath },
+                        pathsToAdd = pathsToAdd,
                         onComplete = { onClearMultiSelection() }
                     )
                 }
             }
-            onTrackToAddForPlaylistChange(null)
-            onSelectedTracksForPlaylistChange(emptyList())
+            clearPendingPlaylistTargets()
         },
         onCreateNewPlaylist = {
             onDismissSelectPlaylistDialog()

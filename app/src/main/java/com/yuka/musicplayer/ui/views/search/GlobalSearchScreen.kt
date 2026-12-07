@@ -98,8 +98,6 @@ fun GlobalSearchScreen(
     onSelectTrack: (ScannedMusicItem) -> Unit,
     onPlayTracks: (List<ScannedMusicItem>, Boolean) -> Unit,
     onOpenPlaylist: (Playlist) -> Unit,
-    onOpenAlbumsRoot: () -> Unit = {},
-    onOpenArtistsRoot: () -> Unit = {},
     onOpenAlbumPage: (String) -> Unit = {},
     onOpenArtistPage: (String) -> Unit = {},
     onTrackLongPressed: (File) -> Unit,
@@ -462,22 +460,11 @@ fun GlobalSearchScreen(
                             val count = if (query.isBlank()) 0 else results.countFor(tab)
                             TactileBox(
                                 onClick = {
-                                    when (tab) {
-                                        SearchCategoryTab.ALBUMS -> {
-                                            if (isSelectionMode) onCloseSelection()
-                                            focusManager.clearFocus(force = true)
-                                            onOpenAlbumsRoot()
-                                        }
-                                        SearchCategoryTab.ARTISTS -> {
-                                            if (isSelectionMode) onCloseSelection()
-                                            focusManager.clearFocus(force = true)
-                                            onOpenArtistsRoot()
-                                        }
-                                        else -> {
-                                            activeCategory = tab
-                                            focusManager.clearFocus()
-                                        }
+                                    if (isSelectionMode && tab != SearchCategoryTab.ALL && tab != SearchCategoryTab.SONGS) {
+                                        onCloseSelection()
                                     }
+                                    activeCategory = tab
+                                    focusManager.clearFocus()
                                 },
                                 pressedScale = 0.94f,
                                 contentPadding = PaddingValues(horizontal = 14.dp),
@@ -546,22 +533,8 @@ fun GlobalSearchScreen(
                                 currentPlayingPath = currentPlayingPath,
                                 playlistSet = playlistSet,
                                 onShowAllCategory = { tab ->
-                                    when (tab) {
-                                        SearchCategoryTab.ALBUMS -> {
-                                            if (isSelectionMode) onCloseSelection()
-                                            focusManager.clearFocus(force = true)
-                                            onOpenAlbumsRoot()
-                                        }
-                                        SearchCategoryTab.ARTISTS -> {
-                                            if (isSelectionMode) onCloseSelection()
-                                            focusManager.clearFocus(force = true)
-                                            onOpenArtistsRoot()
-                                        }
-                                        else -> {
-                                            activeCategory = tab
-                                            focusManager.clearFocus()
-                                        }
-                                    }
+                                    activeCategory = tab
+                                    focusManager.clearFocus()
                                 },
                                 onSelectTrack = onSelectTrack,
                                 onTrackLongPressed = onTrackLongPressed,

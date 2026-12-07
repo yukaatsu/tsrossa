@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -154,6 +156,7 @@ fun OtoTonalButton(
     height: Dp = 48.dp,
     cornerRadius: Dp = 24.dp,
     enabled: Boolean = true,
+    contentDescription: String? = null,
     modifier: Modifier = Modifier
 ) {
     val accent = LocalAccentColor.current
@@ -171,32 +174,42 @@ fun OtoTonalButton(
         filled -> resolveOnAccentColor(accent)
         else -> m3OnSurface()
     }
+    val isIconOnly = text.isBlank() && leadingIcon != null
+    val buttonModifier = if (contentDescription != null) {
+        modifier.semantics { this.contentDescription = contentDescription }
+    } else {
+        modifier
+    }
 
     TactileBox(
         onClick = { if (enabled) onClick() },
         pressedScale = if (enabled) 0.96f else 1f,
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        modifier = modifier
+        contentPadding = PaddingValues(horizontal = if (isIconOnly) 0.dp else 16.dp),
+        modifier = buttonModifier
             .height(height)
             .clip(RoundedCornerShape(cornerRadius))
             .background(bgColor)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (leadingIcon != null) {
-                leadingIcon()
+        if (isIconOnly) {
+            leadingIcon?.invoke()
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (leadingIcon != null) {
+                    leadingIcon()
+                }
+                Text(
+                    text = text,
+                    color = fgColor,
+                    fontFamily = OtoBodyFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Text(
-                text = text,
-                color = fgColor,
-                fontFamily = OtoBodyFont,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

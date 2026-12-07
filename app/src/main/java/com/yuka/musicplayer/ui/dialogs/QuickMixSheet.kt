@@ -322,14 +322,15 @@ internal fun QuickMixSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OtoTonalButton(
-                        text = "Play Mix",
+                        text = "",
+                        contentDescription = "Play Mix",
                         onClick = {
                             onPlayMix(mix.tracks)
                             onDismiss()
                         },
                         filled = true,
                         leadingIcon = {
-                            GlyphPlay(color = onPrimary, modifier = Modifier.size(14.dp), filled = true)
+                            GlyphPlay(color = onPrimary, modifier = Modifier.size(18.dp), filled = true)
                         },
                         modifier = Modifier.weight(1f)
                     )
