@@ -1,0 +1,207 @@
+name: Discord Release Notification
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag rilis (kosongkan untuk rilis terbaru)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  notify-discord:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send rich release changelog to Discord
+        env:
+          DISCORD_RELEASE_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          python3 - <<'PYEOF'
+          import json
+          import os
+          import re
+          import sys
+          import time
+          import urllib.request
+
+          MAX_DESCRIPTION_LEN = 3800
+          MAX_FIELD_LEN = 1000
+          MAX_TITLE_LEN = 256
+
+
+          def format_size(num_bytes: int) -> str:
+              size = float(max(0, num_bytes))
+              for unit in ("B", "KB", "MB", "GB"):
+                  if size < 1024.0 or unit == "GB":
+                      return f"{int(size)} B" if unit == "B" else f"{size:.2f} {unit}"
+                  size /= 1024.0
+              return f"{size:.2f} GB"
+
+
+          def clean_changelog(body: str) -> str:
+              if not body or not body.strip():
+                  return "_Tidak ada catatan changelog pada rilis ini._"
+
+              text = body.replace("\r\n", "\n").replace("\r", "\n").strip()
+              cleaned_lines = []
+              in_code_block = False
+
+              for line in text.split("\n"):
+                  stripped = line.lstrip(" ")
+                  if stripped.startswith("```"):
+                      in_code_block = not in_code_block
+                      cleaned_lines.append(stripped)
+                      continue
+                  if in_code_block:
+                      cleaned_lines.append(line)
+                  elif re.match(r"^\s{2,}[-*•]\s+", line):
+                      cleaned_lines.append("  " + stripped)
+                  else:
+                      cleaned_lines.append(stripped)
+
+              result = "\n".join(cleaned_lines)
+              result = re.sub(r"\n{3,}", "\n\n", result)
+              return result.strip()
+
+
+          def truncate_text(text: str, max_len: int, suffix: str) -> str:
+              if len(text) <= max_len:
+                  return text
+              cutoff = max(0, max_len - len(suffix))
+              truncated = text[:cutoff]
+              last_newline = truncated.rfind("\n")
+              if last_newline > cutoff // 2:
+                  truncated = truncated[:last_newline]
+              return truncated.rstrip() + suffix
+
+
+          def gh_get(url: str, token: str):
+              headers = {
+                  "Accept": "application/vnd.github+json",
+                  "User-Agent": "tsrossa-release-notifier",
+              }
+              if token:
+                  headers["Authorization"] = f"Bearer {token}"
+              req = urllib.request.Request(url, headers=headers)
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+
+          def load_release():
+              repo = os.environ["GITHUB_REPOSITORY"]
+              token = os.getenv("GITHUB_TOKEN", "")
+              event_name = os.getenv("GITHUB_EVENT_NAME", "")
+              event_path = os.getenv("GITHUB_EVENT_PATH", "")
+
+              if event_name == "release" and event_path and os.path.exists(event_path):
+                  with open(event_path, "r", encoding="utf-8") as f:
+                      event = json.load(f)
+                  rel = event.get("release") or {}
+                  rel_id = rel.get("id")
+                  if rel_id:
+                      # Brief delay so assets uploaded right after publish are captured
+                      time.sleep(5)
+                      try:
+                          return gh_get(f"https://api.github.com/repos/{repo}/releases/{rel_id}", token)
+                      except Exception:
+                          return rel
+                  return rel
+
+              tag = os.getenv("INPUT_TAG", "").strip()
+              if tag:
+                  return gh_get(f"https://api.github.com/repos/{repo}/releases/tags/{tag}", token)
+              return gh_get(f"https://api.github.com/repos/{repo}/releases/latest", token)
+
+
+          def build_payload(release: dict, repo: str) -> dict:
+              tag = release.get("tag_name") or release.get("name") or "unknown"
+              raw_name = (release.get("name") or tag).strip()
+              html_url = release.get("html_url") or f"https://github.com/{repo}/releases/tag/{tag}"
+              prerelease = bool(release.get("prerelease")) or any(
+                  k in tag.lower() for k in ("beta", "alpha", "rc")
+              )
+              published_at = release.get("published_at")
+              author = (release.get("author") or {}).get("login") or "yukaatsu"
+
+              title = raw_name if "tsrossa" in raw_name.lower() else f"tsrossa {raw_name}"
+              title = f"🚀 {title}"[:MAX_TITLE_LEN]
+
+              body = clean_changelog(release.get("body") or "")
+              trunc_suffix = f"\n\n… *(Changelog dipersingkat — [baca selengkapnya di GitHub]({html_url}))*"
+              description = truncate_text(body, MAX_DESCRIPTION_LEN, trunc_suffix)
+
+              assets = release.get("assets") or []
+              if assets:
+                  asset_lines = [
+                      f"• [{a.get('name') or 'file'}]({a.get('browser_download_url') or html_url}) `({format_size(int(a.get('size') or 0))})`"
+                      for a in assets
+                  ]
+                  assets_value = truncate_text(
+                      "\n".join(asset_lines),
+                      MAX_FIELD_LEN,
+                      f"\n• [Lihat semua file di GitHub]({html_url})",
+                  )
+              else:
+                  assets_value = f"• [Unduh di halaman GitHub Release]({html_url})"
+
+              status_label = "🧪 Beta / Pre-release" if prerelease else "✅ Stable Release"
+              embed_color = 0xF59E0B if prerelease else 0x10B981
+
+              embed = {
+                  "title": title,
+                  "url": html_url,
+                  "description": description,
+                  "color": embed_color,
+                  "fields": [
+                      {"name": "📦 Download", "value": assets_value, "inline": False},
+                      {"name": "🏷️ Versi", "value": f"`{tag}`", "inline": True},
+                      {"name": "📌 Status", "value": status_label, "inline": True},
+                      {"name": "👤 Rilis oleh", "value": f"[{author}](https://github.com/{author})", "inline": True},
+                  ],
+                  "footer": {"text": f"{repo} • GitHub Release"},
+              }
+              if published_at:
+                  embed["timestamp"] = published_at
+
+              return {
+                  "username": "tsrossa Releases",
+                  "content": f"@everyone 🚀 **Rilis baru tsrossa `{tag}` telah tersedia!**",
+                  "allowed_mentions": {"parse": ["everyone"]},
+                  "embeds": [embed],
+              }
+
+
+          webhook_url = os.getenv("DISCORD_RELEASE_WEBHOOK", "").strip()
+          if not webhook_url:
+              print("ERROR: DISCORD_RELEASE_WEBHOOK secret is not set.", file=sys.stderr)
+              sys.exit(1)
+          if webhook_url.endswith("/github"):
+              webhook_url = webhook_url[:-len("/github")]
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          release = load_release()
+          if release.get("draft"):
+              print("Skipping draft release.")
+              sys.exit(0)
+
+          payload = build_payload(release, repo)
+          data = json.dumps(payload).encode("utf-8")
+          req = urllib.request.Request(
+              webhook_url,
+              data=data,
+              headers={
+                  "Content-Type": "application/json",
+                  "User-Agent": "tsrossa-release-notifier",
+              },
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              print(f"Sent release {release.get('tag_name')} to Discord (HTTP {resp.status}).")
+          PYEOF
